@@ -1,0 +1,45 @@
+name: pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Vendor DWG engine (libredwg-web)
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/v && cd /tmp/v && npm init -y >/dev/null && npm install @mlightcad/libredwg-web@0.7.4 --no-audit --no-fund
+          P=/tmp/v/node_modules/@mlightcad/libredwg-web
+          mkdir -p $GITHUB_WORKSPACE/www/vendor && cp -r $P $GITHUB_WORKSPACE/www/vendor/libredwg-web
+          cd $GITHUB_WORKSPACE/www/vendor
+          node -e '
+            const fs=require("fs"),path=require("path");
+            const pk=JSON.parse(fs.readFileSync("libredwg-web/package.json"));
+            let entry=pk.module||(pk.exports&&pk.exports["."]&&(pk.exports["."].import||pk.exports["."].default))||pk.main;
+            if(typeof entry==="object") entry=entry.default||Object.values(entry)[0];
+            const find=(d)=>{for(const f of fs.readdirSync(d)){const p=path.join(d,f);if(fs.statSync(p).isDirectory()){const r=find(p);if(r)return r}else if(f.endsWith(".wasm"))return p}};
+            const w=find("libredwg-web");
+            const cfg={entry:"vendor/"+path.posix.join("libredwg-web",entry.replace(/^\.\//,"")),wasmDir:w?"vendor/"+path.dirname(w).split(path.sep).join("/")+"/":undefined};
+            fs.writeFileSync("libredwg.json",JSON.stringify(cfg));console.log(cfg);'
+      - uses: actions/configure-pages@v5
+        continue-on-error: true
+        with: { enablement: true }
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: www }
+      - id: d
+        uses: actions/deploy-pages@v4

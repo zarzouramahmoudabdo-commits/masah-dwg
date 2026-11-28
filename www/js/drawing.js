@@ -1,0 +1,366 @@
+// تحويل بيانات اللوحة إلى نموذج عرض + فهرس مكاني + الالتقاط (OSNAP)
+import { aciRGB, rgbHex, closestOnSeg, lineIntersect, PI2, RAD } from './util.js';
+
+const MAX_VERTS = 3_000_000;
+
+export function buildDrawing(src) {
+  const D = {
+    layers: [], layerIdx: new Map(), polys: [], texts: [], snaps: [], dots: [],
+    groups: new Map(), ext: null, origin: { x: 0, y: 0 }, verts: 0
+  };
+  const deg = src.angDeg;
+  const A = v => (deg ? (+v || 0) * RAD : (+v || 0));
+  const layerOf = name => {
+    name = name || '0';
+    let i = D.layerIdx.get(name);
+    if (i === undefined) {
+      i = D.layers.length; D.layerIdx.set(name, i);
+      D.layers.push({ name, color: '#ffffff', visible: true, count: 0 });
+    }
+    return i;
+  };
+  for (const l of src.layers || []) {
+    const i = layerOf(l.name);
+    const L = D.layers[i];
+    L.color = l.trueColor != null && l.trueColor >= 0 && l.trueColor < 0x1000000 && l.trueColor !== 0 ? tc(l.trueColor) : rgbHex(aciRGB(l.colorIndex || 7));
+    L.visible = !l.off && !l.frozen;
+  }
+  function tc(c) { return '#' + (c & 0xffffff).toString(16).padStart(6, '0'); }
+  function colorOf(e, li, blockCol) {
+    if (e.trueColor != null && e.trueColor > 0 && e.trueColor < 0x1000000 && !(e.colorIndex > 0 && e.colorIndex < 256 && e.trueColor === 0)) return tc(e.trueColor);
+    let ci = e.colorIndex ?? e.color ?? 256;
+    if (typeof ci === 'object' && ci) ci = ci.index ?? 256;
+    if (ci === 256 || ci == null) return D.layers[li].color;
+    if (ci === 0) return blockCol || D.layers[li].color;
+    return rgbHex(aciRGB(ci));
+  }
+  const blocks = src.blocks || {};
+  const I = [1, 0, 0, 1, 0, 0];
+  const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  const tp = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+
+  function addPoly(li, col, local, closed, m, meta) {
+    if (local.length < 4 || D.verts > MAX_VERTS) return;
+    const pts = new Float64Array(local.length);
+    for (let k = 0; k < local.length; k += 2) { const [x, y] = tp(m, local[k], local[k + 1]); pts[k] = x; pts[k + 1] = y; }
+    if (!isFinite(pts[0]) || !isFinite(pts[1])) return;
+    D.verts += pts.length / 2;
+    D.polys.push({ L: li, c: col, p: pts, closed: !!closed, meta });
+    D.layers[li].count++;
+  }
+  function snap(m, x, y, k, li) { const [X, Y] = tp(m, x, y); if (isFinite(X) && isFinite(Y)) D.snaps.push({ x: X, y: Y, k, L: li }); }
+  function arcPts(cx, cy, r, a0, a1, out) {
+    let sw = a1 - a0; while (sw <= 0) sw += PI2;
+    const n = Math.max(6, Math.min(180, Math.ceil(sw / (4 * RAD))));
+    for (let k = 0; k <= n; k++) { const a = a0 + sw * k / n; out.push(cx + r * Math.cos(a), cy + r * Math.sin(a)); }
+    return out;
+  }
+  function bulgePts(x1, y1, x2, y2, b, out) {
+    const th = 4 * Math.atan(b); const dx = x2 - x1, dy = y2 - y1; const c = Math.hypot(dx, dy);
+    if (c < 1e-12 || Math.abs(th) < 1e-9) return;
+    const r = c / (2 * Math.sin(th / 2));
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2; const h = r * Math.cos(th / 2);
+    const cx = mx - h * dy / c, cy = my + h * dx / c;
+    const a0 = Math.atan2(y1 - cy, x1 - cx);
+    const n = Math.max(4, Math.min(90, Math.ceil(Math.abs(th) / (5 * RAD))));
+    for (let k = 1; k < n; k++) { const a = a0 + th * k / n; out.push(cx + Math.abs(r) * Math.cos(a) * 1, cy + Math.abs(r) * Math.sin(a)); }
+  }
+  const pt = p => p ? [+(p.x ?? p[0]) || 0, +(p.y ?? p[1]) || 0] : null;
+
+  function emit(e, m, depth, blockCol, parentLayer) {
+    if (!e || D.verts > MAX_VERTS) return;
+    let lname = e.layer ?? e.layerName;
+    if (typeof lname === 'object' && lname) lname = lname.name;
+    if ((lname === '0' || !lname) && parentLayer != null) lname = D.layers[parentLayer].name;
+    const li = layerOf(lname);
+    const col = colorOf(e, li, blockCol);
+    const t = String(e.type || '').toUpperCase();
+    switch (t) {
+      case 'LINE': {
+        const a = pt(e.startPoint || e.start), b = pt(e.endPoint || e.end); if (!a || !b) return;
+        addPoly(li, col, [a[0], a[1], b[0], b[1]], false, m);
+        snap(m, a[0], a[1], 'end', li); snap(m, b[0], b[1], 'end', li); snap(m, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 'mid', li);
+        break;
+      }
+      case 'LWPOLYLINE': case 'POLYLINE': case 'POLYLINE2D': case 'POLYLINE3D': {
+        const V = (e.vertices || e.points || []).map(v => ({ x: +(v.x ?? v[0]) || 0, y: +(v.y ?? v[1]) || 0, b: +(v.bulge || 0) }));
+        if (V.length < 2) return;
+        const fl = e.flag ?? e.flags ?? 0;
+        const closed = !!(e.closed || (fl & 1) || (fl & 512));
+        const out = [];
+        const N = V.length;
+        for (let k = 0; k < N; k++) {
+          const v = V[k]; out.push(v.x, v.y);
+          snap(m, v.x, v.y, 'end', li);
+          const w = k + 1 < N ? V[k + 1] : (closed ? V[0] : null);
+          if (w) {
+            if (v.b) { bulgePts(v.x, v.y, w.x, w.y, v.b, out); }
+            else snap(m, (v.x + w.x) / 2, (v.y + w.y) / 2, 'mid', li);
+          }
+        }
+        if (closed && V[N - 1].b) bulgePts(V[N - 1].x, V[N - 1].y, V[0].x, V[0].y, V[N - 1].b, out);
+        addPoly(li, col, out, closed, m);
+        break;
+      }
+      case 'CIRCLE': {
+        const c = pt(e.center); const r = +e.radius; if (!c || !(r > 0)) return;
+        const out = arcPts(c[0], c[1], r, 0, PI2, []); out.length -= 2;
+        addPoly(li, col, out, true, m, { circle: r * Math.hypot(m[0], m[1]) });
+        snap(m, c[0], c[1], 'cen', li);
+        for (let q = 0; q < 4; q++) snap(m, c[0] + r * Math.cos(q * Math.PI / 2), c[1] + r * Math.sin(q * Math.PI / 2), 'quad', li);
+        break;
+      }
+      case 'ARC': {
+        const c = pt(e.center); const r = +e.radius; if (!c || !(r > 0)) return;
+        const a0 = A(e.startAngle), a1 = A(e.endAngle);
+        const out = arcPts(c[0], c[1], r, a0, a1, []);
+        addPoly(li, col, out, false, m);
+        snap(m, c[0], c[1], 'cen', li);
+        snap(m, out[0], out[1], 'end', li); snap(m, out[out.length - 2], out[out.length - 1], 'end', li);
+        const mi = (out.length / 2) | 0; snap(m, out[mi - (mi % 2)], out[mi - (mi % 2) + 1], 'mid', li);
+        break;
+      }
+      case 'ELLIPSE': {
+        const c = pt(e.center); const ma = pt(e.majorAxisEndPoint || e.majorAxis); if (!c || !ma) return;
+        const ratio = +e.axisRatio || 1; let s0 = +e.startAngle || 0, s1 = e.endAngle != null ? +e.endAngle : PI2;
+        let sw = s1 - s0; while (sw <= 0) sw += PI2;
+        const rot = Math.atan2(ma[1], ma[0]); const R = Math.hypot(ma[0], ma[1]); const r2 = R * ratio;
+        const n = Math.max(12, Math.ceil(sw / (4 * RAD))); const out = [];
+        for (let k = 0; k <= n; k++) {
+          const a = s0 + sw * k / n; const x = R * Math.cos(a), y = r2 * Math.sin(a);
+          out.push(c[0] + x * Math.cos(rot) - y * Math.sin(rot), c[1] + x * Math.sin(rot) + y * Math.cos(rot));
+        }
+        addPoly(li, col, out, Math.abs(sw - PI2) < 1e-6, m); snap(m, c[0], c[1], 'cen', li);
+        break;
+      }
+      case 'SPLINE': {
+        const out = splinePts(e);
+        if (out.length >= 4) { addPoly(li, col, out, false, m); snap(m, out[0], out[1], 'end', li); snap(m, out[out.length - 2], out[out.length - 1], 'end', li); }
+        break;
+      }
+      case 'POINT': {
+        const p = pt(e.position || e.point || e.location); if (!p) return;
+        const [X, Y] = tp(m, p[0], p[1]); D.dots.push({ L: li, c: col, x: X, y: Y }); snap(m, p[0], p[1], 'node', li);
+        break;
+      }
+      case 'SOLID': case 'TRACE': case '3DFACE': {
+        const P = (e.points || e.corners || [e.corner1, e.corner2, e.corner3, e.corner4]).filter(Boolean).map(pt);
+        if (P.length >= 3) addPoly(li, col, P.flat(), true, m);
+        break;
+      }
+      case 'TEXT': case 'MTEXT': case 'ATTRIB': {
+        let s = e.text ?? e.value ?? e.contents ?? ''; if (typeof s !== 'string') s = String(s);
+        s = cleanText(s); if (!s.trim()) return;
+        const isM = t === 'MTEXT';
+        let p = pt(isM ? (e.insertionPoint || e.startPoint) : e.startPoint || e.insertionPoint);
+        let ax = 0, ay = 0;
+        if (isM) {
+          const at = e.attachmentPoint || 1; ax = [0, 0, .5, 1, 0, .5, 1, 0, .5, 1][at] ?? 0; ay = [0, 1, 1, 1, .5, .5, .5, 0, 0, 0][at] ?? 1;
+        } else {
+          const ha = e.halign ?? e.horizontalAlignment ?? 0, va = e.valign ?? e.verticalAlignment ?? 0;
+          if ((ha || va) && ha !== 3 && ha !== 5) {
+            const q = pt(e.endPoint || e.alignmentPoint); if (q && (q[0] || q[1])) p = q;
+            ax = ha === 1 || ha === 4 ? .5 : ha === 2 ? 1 : 0; ay = va === 3 ? 1 : va === 2 || ha === 4 ? .5 : 0;
+          }
+        }
+        if (!p) return;
+        let rot = A(e.rotation);
+        if (isM && e.direction && (e.direction.x || e.direction.y)) rot = Math.atan2(e.direction.y, e.direction.x);
+        const h = +(e.textHeight ?? e.height ?? e.nominalTextHeight ?? 1) || 1;
+        const [X, Y] = tp(m, p[0], p[1]);
+        const mrot = Math.atan2(m[1], m[0]); const sy = Math.hypot(m[2], m[3]);
+        D.texts.push({ L: li, c: col, x: X, y: Y, h: h * sy, rot: rot + mrot, s, ax, ay, m: isM });
+        snap(m, p[0], p[1], 'ins', li);
+        break;
+      }
+      case 'INSERT': case 'MINSERT': case 'DIMENSION': {
+        if (depth > 10) return;
+        const nm = e.name ?? e.blockName ?? e.block ?? (e.blockRecord && e.blockRecord.name);
+        const B = blocks[nm]; if (!B) return;
+        const base = pt(B.basePoint) || [0, 0];
+        let im;
+        if (t === 'DIMENSION') im = I;
+        else {
+          const ip = pt(e.insertionPoint || e.position) || [0, 0];
+          const sx = e.xScale ?? e.scale?.x ?? 1, sy = e.yScale ?? e.scale?.y ?? 1; const r = A(e.rotation);
+          const cs = Math.cos(r), sn = Math.sin(r);
+          im = [cs * sx, sn * sx, -sn * sy, cs * sy, ip[0], ip[1]];
+          im = mul(im, [1, 0, 0, 1, -base[0], -base[1]]);
+          snap(m, ip[0], ip[1], 'ins', li);
+        }
+        const cols = Math.max(1, e.columnCount || e.numColumns || 1), rows = Math.max(1, e.rowCount || e.numRows || 1);
+        const csp = e.columnSpacing || 0, rsp = e.rowSpacing || 0;
+        for (let rr = 0; rr < rows; rr++) for (let cc = 0; cc < cols; cc++) {
+          let mm = im;
+          if (rows > 1 || cols > 1) {
+            const r = A(e.rotation); const ox = cc * csp, oy = rr * rsp;
+            mm = mul([1, 0, 0, 1, ox * Math.cos(r) - oy * Math.sin(r), ox * Math.sin(r) + oy * Math.cos(r)], im);
+          }
+          const M = mul(m, mm);
+          for (const be of B.entities) emit(be, M, depth + 1, col, li);
+        }
+        if (e.attribs) for (const at of e.attribs) emit({ ...at, type: 'TEXT' }, m, depth + 1, col, li);
+        break;
+      }
+      default: break;
+    }
+  }
+  for (const e of src.entities || []) emit(e, I, 0, null, null);
+
+  // الامتداد (مع تجاهل النقاط الشاذة)
+  const xs = [], ys = [];
+  const step = Math.max(1, Math.floor(D.verts / 50000));
+  let cnt = 0;
+  for (const p of D.polys) for (let k = 0; k < p.p.length; k += 2) { if (cnt++ % step === 0) { xs.push(p.p[k]); ys.push(p.p[k + 1]); } }
+  for (const t of D.texts) { xs.push(t.x); ys.push(t.y); }
+  for (const d of D.dots) { xs.push(d.x); ys.push(d.y); }
+  if (xs.length) {
+    xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+    const q = xs.length > 200 ? 0.003 : 0;
+    const lo = Math.floor(xs.length * q), hi = Math.ceil(xs.length * (1 - q)) - 1;
+    D.ext = { x0: xs[lo], x1: xs[hi], y0: ys[lo], y1: ys[hi] };
+    D.fullExt = { x0: xs[0], x1: xs[xs.length - 1], y0: ys[0], y1: ys[ys.length - 1] };
+    D.origin = { x: (D.ext.x0 + D.ext.x1) / 2, y: (D.ext.y0 + D.ext.y1) / 2 };
+  }
+  buildPaths(D);
+  buildIndex(D);
+  return D;
+}
+
+export function buildPaths(D) {
+  D.groups = new Map();
+  const ox = D.origin.x, oy = D.origin.y;
+  for (const p of D.polys) {
+    const key = p.L + '|' + p.c;
+    let g = D.groups.get(key);
+    if (!g) { g = { L: p.L, c: p.c, path: new Path2D() }; D.groups.set(key, g); }
+    const a = p.p; g.path.moveTo(a[0] - ox, a[1] - oy);
+    for (let k = 2; k < a.length; k += 2) g.path.lineTo(a[k] - ox, a[k + 1] - oy);
+    if (p.closed) g.path.closePath();
+  }
+}
+
+function splinePts(e) {
+  const P = (e.controlPoints || []).map(p => [+p.x || 0, +p.y || 0]);
+  const F = (e.fitPoints || []).map(p => [+p.x || 0, +p.y || 0]);
+  const U = e.knots || e.knotValues || [];
+  const p = e.degree || 3;
+  if (P.length > p && U.length === P.length + p + 1) {
+    const out = []; const n = P.length;
+    const u0 = U[p], u1 = U[n]; const N = Math.min(2000, Math.max(16, n * 10));
+    for (let s = 0; s <= N; s++) {
+      let u = u0 + (u1 - u0) * s / N; if (s === N) u -= 1e-10 * (u1 - u0);
+      let k = p; while (k < n - 1 && u >= U[k + 1]) k++;
+      const d = []; for (let j = 0; j <= p; j++) d.push(P[j + k - p].slice());
+      for (let r = 1; r <= p; r++) for (let j = p; j >= r; j--) {
+        const i = j + k - p; const den = U[i + p - r + 1] - U[i]; const al = den ? (u - U[i]) / den : 0;
+        d[j][0] = (1 - al) * d[j - 1][0] + al * d[j][0]; d[j][1] = (1 - al) * d[j - 1][1] + al * d[j][1];
+      }
+      out.push(d[p][0], d[p][1]);
+    }
+    return out;
+  }
+  return (F.length >= 2 ? F : P).flat();
+}
+
+export function cleanText(s) {
+  return s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\[Pp]/g, '\n').replace(/\\S([^;]*?)[\^/#]([^;]*?);/g, '$1/$2')
+    .replace(/\\[ACcFfHhQTW][^;]*;/g, '').replace(/\\[LlOoKk]/g, '')
+    .replace(/\\~/g, ' ').replace(/[{}]/g, '').replace(/\\\\/g, '\\')
+    .replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%[uUoOkK]/g, '').replace(/%%%/g, '%');
+}
+
+// ===== فهرس مكاني =====
+function buildIndex(D) {
+  const e = D.fullExt || { x0: 0, y0: 0, x1: 1, y1: 1 };
+  const w = Math.max(e.x1 - e.x0, e.y1 - e.y0, 1e-6);
+  const cs = w / 256;
+  const G = { cs, x0: e.x0, y0: e.y0, snaps: new Map(), segs: new Map(), big: [] };
+  const key = (i, j) => i * 100003 + j;
+  D.snaps.forEach((s, idx) => {
+    const k = key(Math.floor((s.x - G.x0) / cs), Math.floor((s.y - G.y0) / cs));
+    let a = G.snaps.get(k); if (!a) G.snaps.set(k, a = []); a.push(idx);
+  });
+  // المقاطع
+  let nseg = 0; for (const p of D.polys) nseg += p.p.length / 2 - 1 + (p.closed ? 1 : 0);
+  const S = new Float64Array(nseg * 4); const SP = new Int32Array(nseg); let si = 0;
+  D.polys.forEach((p, pi) => {
+    const a = p.p; const n = a.length / 2;
+    for (let k = 0; k < n - (p.closed ? 0 : 1); k++) {
+      const k2 = (k + 1) % n;
+      S[si * 4] = a[k * 2]; S[si * 4 + 1] = a[k * 2 + 1]; S[si * 4 + 2] = a[k2 * 2]; S[si * 4 + 3] = a[k2 * 2 + 1]; SP[si] = pi;
+      const i0 = Math.floor((Math.min(S[si * 4], S[si * 4 + 2]) - G.x0) / cs), i1 = Math.floor((Math.max(S[si * 4], S[si * 4 + 2]) - G.x0) / cs);
+      const j0 = Math.floor((Math.min(S[si * 4 + 1], S[si * 4 + 3]) - G.y0) / cs), j1 = Math.floor((Math.max(S[si * 4 + 1], S[si * 4 + 3]) - G.y0) / cs);
+      if ((i1 - i0 + 1) * (j1 - j0 + 1) > 600 || !isFinite(i0 + i1 + j0 + j1)) G.big.push(si);
+      else for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const kk = key(i, j); let ar = G.segs.get(kk); if (!ar) G.segs.set(kk, ar = []); ar.push(si); }
+      si++;
+    }
+  });
+  G.S = S; G.SP = SP;
+  D.grid = G;
+}
+
+function cellsAround(G, x, y, r) {
+  const i0 = Math.floor((x - r - G.x0) / G.cs), i1 = Math.floor((x + r - G.x0) / G.cs);
+  const j0 = Math.floor((y - r - G.y0) / G.cs), j1 = Math.floor((y + r - G.y0) / G.cs);
+  const out = [];
+  if ((i1 - i0 + 1) * (j1 - j0 + 1) > 2500) return null;
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) out.push(i * 100003 + j);
+  return out;
+}
+
+export function segsNear(D, x, y, r) {
+  const G = D.grid; if (!G) return [];
+  const cells = cellsAround(G, x, y, r); const set = new Set(G.big);
+  if (cells) for (const k of cells) { const a = G.segs.get(k); if (a) for (const s of a) set.add(s); }
+  const res = [];
+  for (const s of set) {
+    const L = D.layers[D.polys[G.SP[s]].L]; if (!L.visible) continue;
+    const S = G.S; const c = closestOnSeg(S[s * 4], S[s * 4 + 1], S[s * 4 + 2], S[s * 4 + 3], x, y);
+    const d = Math.hypot(c.x - x, c.y - y);
+    if (d <= r) res.push({ s, d, x: c.x, y: c.y });
+  }
+  res.sort((a, b) => a.d - b.d);
+  return res;
+}
+
+// الالتقاط: modes = Set من end, mid, cen, quad, int, ins, node, near
+export function snapQuery(D, x, y, r, modes) {
+  if (!D || !D.grid) return null;
+  const G = D.grid; let best = null;
+  const cells = cellsAround(G, x, y, r);
+  if (cells) for (const k of cells) {
+    const a = G.snaps.get(k); if (!a) continue;
+    for (const idx of a) {
+      const s = D.snaps[idx]; if (!modes.has(s.k)) continue;
+      if (!D.layers[s.L].visible) continue;
+      const d = Math.hypot(s.x - x, s.y - y);
+      if (d <= r && (!best || d < best.d)) best = { x: s.x, y: s.y, k: s.k, d };
+    }
+  }
+  if (modes.has('int')) {
+    const near = segsNear(D, x, y, r).slice(0, 120); const S = G.S;
+    for (let a = 0; a < near.length; a++) for (let b = a + 1; b < near.length; b++) {
+      const s1 = near[a].s, s2 = near[b].s;
+      const p = lineIntersect({ x: S[s1 * 4], y: S[s1 * 4 + 1] }, { x: S[s1 * 4 + 2], y: S[s1 * 4 + 3] }, { x: S[s2 * 4], y: S[s2 * 4 + 1] }, { x: S[s2 * 4 + 2], y: S[s2 * 4 + 3] }, true);
+      if (!p) continue;
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d <= r && (!best || d < best.d * 0.999)) {
+        // تجاهل التقاطع عند نهاية مشتركة (يغطيه end)
+        if (best && best.k === 'end' && Math.hypot(best.x - p.x, best.y - p.y) < r * 0.05) continue;
+        best = { x: p.x, y: p.y, k: 'int', d };
+      }
+    }
+  }
+  if (!best && modes.has('near')) {
+    const n = segsNear(D, x, y, r)[0];
+    if (n) best = { x: n.x, y: n.y, k: 'near', d: n.d };
+  }
+  return best;
+}
+
+export function pickPoly(D, x, y, r) {
+  const n = segsNear(D, x, y, r)[0];
+  return n ? D.grid.SP[n.s] : -1;
+}

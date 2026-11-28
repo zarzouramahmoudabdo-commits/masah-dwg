@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#14181e">
+<title>مساح DWG</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+<script src="version.js"></script>
+</head>
+<body>
+<div id="splash">
+  <div class="sp-logo"><svg viewBox="0 0 64 64" width="84" height="84"><rect x="2" y="2" width="60" height="60" rx="14" fill="#1d6f63"/><path d="M32 12v40M12 32h40" stroke="#fff" stroke-width="3"/><circle cx="32" cy="32" r="9" fill="none" stroke="#ffd166" stroke-width="3"/><path d="M14 50 32 18 50 50Z" fill="none" stroke="#9fe7d9" stroke-width="2.5"/></svg></div>
+  <div class="sp-name">مساح DWG</div>
+  <div class="sp-sub">عرض اللوحات • إسقاط النقط • أدوات المساحة</div>
+  <div class="sp-credit">تم عمل التطبيق بواسطة Mahmoud A Zarzoura</div>
+</div>
+
+<header id="top">
+  <button class="tb" data-act="menu-open" title="فتح">📂<span>فتح</span></button>
+  <button class="tb" data-act="import-pts" title="نقط">📍<span>نقط</span></button>
+  <button class="tb" data-act="table" title="جدول">📋<span>الجدول</span></button>
+  <button class="tb" data-act="layers" title="طبقات">🗂️<span>طبقات</span></button>
+  <button class="tb" data-act="menu-export" title="تصدير">💾<span>تصدير</span></button>
+  <div class="grow"></div>
+  <button class="tb" data-act="refresh" title="تحديث">🔄</button>
+  <button class="tb" data-act="settings" title="إعدادات">⚙️<i id="apkDot" class="dot" hidden></i></button>
+</header>
+
+<main id="stage">
+  <canvas id="cv"></canvas>
+  <div id="coords" dir="ltr">E —  N —</div>
+  <div id="fileName"></div>
+  <div id="snapBadge" dir="ltr"></div>
+  <div id="zoomBtns">
+    <button data-act="zoom-in">＋</button>
+    <button data-act="zoom-out">－</button>
+    <button data-act="zoom-ext" title="عرض الكل">⤢</button>
+  </div>
+  <div id="result" hidden></div>
+  <div id="empty">
+    <div class="em-ic">📐</div>
+    <div>افتح لوحة <b>DWG</b> أو <b>DXF</b>، أو استورد نقط <b>SDR</b></div>
+    <div class="em-btns"><button class="btn pri" data-act="open-dwg">فتح لوحة</button><button class="btn" data-act="import-pts">استيراد نقط</button></div>
+  </div>
+  <div id="busy" hidden><div class="spin"></div><div id="busyTxt">جاري التحميل…</div></div>
+</main>
+
+<div id="prompt" hidden>
+  <div id="promptTxt"></div>
+  <div id="promptBtns"></div>
+</div>
+
+<div id="cmdbar" hidden>
+  <input id="cmd" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="أمر: dist 1 5 | line 1 2 3 | area 1 2 3 4 | pt E N Z | find 12 | help">
+  <button class="btn pri" id="cmdGo">تنفيذ</button>
+</div>
+
+<nav id="tools">
+  <button class="tool" data-tool="select"><b>👆</b>تحديد</button>
+  <button class="tool" data-tool="dist"><b>📏</b>مسافة</button>
+  <button class="tool" data-tool="dim"><b>↔️</b>بُعد</button>
+  <button class="tool" data-tool="line"><b>〰️</b>توصيل</button>
+  <button class="tool" data-tool="area"><b>⬠</b>مساحة</button>
+  <button class="tool" data-tool="angle"><b>∠</b>زاوية</button>
+  <button class="tool" data-tool="id"><b>⌖</b>إحداثي</button>
+  <button class="tool" data-tool="addpt"><b>➕</b>نقطة</button>
+  <button class="tool" data-tool="move"><b>✥</b>تحريك</button>
+  <button class="tool" data-tool="perp"><b>⊥</b>إزاحة</button>
+  <button class="tool" data-tool="polar"><b>🧭</b>قطبي</button>
+  <button class="tool" data-tool="inter"><b>✕</b>تقاطع</button>
+  <button class="tool" data-tool="divide"><b>⋯</b>تقسيم</button>
+  <button class="tool" data-tool="text"><b>🅰</b>نص</button>
+  <button class="tool" data-tool="erase"><b>🗑️</b>مسح</button>
+  <button class="tool" data-act="check"><b>✅</b>مراجعة</button>
+  <button class="tool" data-act="transform"><b>🔁</b>تحويل</button>
+  <button class="tool" data-act="find"><b>🔍</b>بحث</button>
+  <button class="tool" data-act="undo"><b>↶</b>تراجع</button>
+  <button class="tool" data-act="redo"><b>↷</b>إعادة</button>
+  <button class="tool" data-act="snap"><b>🧲</b>التقاط</button>
+  <button class="tool" data-act="cmd"><b>⌨️</b>أوامر</button>
+</nav>
+
+<div id="sheetWrap" hidden><div id="sheet"></div></div>
+<div id="toast"></div>
+<input type="file" id="fileIn" hidden>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

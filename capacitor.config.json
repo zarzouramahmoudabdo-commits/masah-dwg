@@ -1,0 +1,11 @@
+{
+  "appId": "com.mzarzoura.masah",
+  "appName": "مساح DWG",
+  "webDir": "www",
+  "server": {
+    "url": "https://zarzouramahmabdo-commits.github.io/masah-dwg/",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": { "allowMixedContent": false }
+}

@@ -1,0 +1,73 @@
+// قراءة DWG عبر libredwg-web (WebAssembly)
+const VER = '0.7.4';
+const CDN = `https://cdn.jsdelivr.net/npm/@mlightcad/libredwg-web@${VER}`;
+let inst = null, modRef = null;
+
+async function loadLib(progress) {
+  if (inst) return inst;
+  const tries = [];
+  try {
+    const r = await fetch('vendor/libredwg.json', { cache: 'no-store' });
+    if (r.ok) {
+      const cfg = await r.json();
+      tries.push({ entry: new URL(cfg.entry, location.href).href, wasm: cfg.wasmDir ? new URL(cfg.wasmDir, location.href).href : undefined });
+    }
+  } catch { }
+  tries.push({ entry: CDN + '/+esm', wasm: CDN + '/wasm/' });
+  let lastErr;
+  for (const t of tries) {
+    try {
+      progress && progress('تحميل محرك DWG…');
+      const m = await import(/* @vite-ignore */ t.entry);
+      const L = m.LibreDwg || (m.default && m.default.LibreDwg) || m.default;
+      inst = await L.create(t.wasm);
+      modRef = m;
+      return inst;
+    } catch (e) { lastErr = e; console.warn('libredwg load failed', t, e); }
+  }
+  throw new Error('تعذر تحميل محرك DWG (يحتاج إنترنت أول مرة). ' + (lastErr && lastErr.message || ''));
+}
+
+export async function parseDWG(buffer, progress) {
+  const lib = await loadLib(progress);
+  progress && progress('قراءة ملف DWG…');
+  await new Promise(r => setTimeout(r, 30));
+  const FT = (modRef && modRef.Dwg_File_Type) || {};
+  const ptr = lib.dwg_read_data(buffer, FT.DWG ?? 0);
+  if (ptr == null) throw new Error('الملف غير مدعوم أو تالف');
+  const db = lib.convert(ptr);
+  try { lib.dwg_free(ptr); } catch { }
+  return fromDb(db);
+}
+
+function arr(x) { if (!x) return []; if (Array.isArray(x)) return x; if (x.entries) return arr(x.entries); if (typeof x === 'object') return Object.values(x); return []; }
+
+function fromDb(db) {
+  const out = { layers: [], blocks: {}, entities: [], angDeg: false };
+  const T = db.tables || {};
+  for (const l of arr(T.LAYER || T.layer)) {
+    if (!l || !l.name) continue;
+    const ci = l.colorIndex ?? l.color ?? 7;
+    const fl = l.flag ?? l.standardFlag ?? 0;
+    out.layers.push({ name: l.name, colorIndex: Math.abs(ci | 0) || 7, off: !!(l.off || ci < 0), frozen: !!(l.frozen || (fl & 1)), trueColor: l.trueColor ?? l.rgb });
+  }
+  for (const b of arr(T.BLOCK_RECORD || T.blockRecord)) {
+    if (!b || !b.name) continue;
+    const nm = b.name;
+    if (/^\*model_space$/i.test(nm) || /^\*paper_space/i.test(nm)) continue;
+    out.blocks[nm] = { name: nm, basePoint: b.basePoint || b.origin || b.insertionPoint || { x: 0, y: 0 }, entities: arr(b.entities) };
+  }
+  let ents = arr(db.entities);
+  if (!ents.length) {
+    const ms = arr(T.BLOCK_RECORD).find(b => /^\*model_space$/i.test(b.name || ''));
+    if (ms) ents = arr(ms.entities);
+  }
+  out.entities = ents.filter(e => e && !e.inPaperSpace && !e.isInPaperSpace && !e.paperSpace);
+  // كشف وحدة الزوايا
+  let deg = false;
+  for (const e of out.entities) {
+    if (e.type === 'ARC' && (Math.abs(e.startAngle) > 6.3 || Math.abs(e.endAngle) > 6.3)) { deg = true; break; }
+  }
+  out.angDeg = deg;
+  return out;
+}
