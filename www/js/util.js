@@ -53,9 +53,8 @@ export function fmtN(v, d = 3) { return (v == null || isNaN(v)) ? '—' : Number
 export const FEDDAN = 4200.833;
 export function areaUnits(a) {
   const qirat = FEDDAN / 24, sahm = qirat / 24;
-  let f = Math.floor(a / FEDDAN); let r = a - f * FEDDAN;
-  let q = Math.floor(r / qirat); r -= q * qirat;
-  let s = r / sahm;
+  const tot = Math.round(Math.abs(a) / sahm * 100); // بالسهم × 100
+  const f = Math.floor(tot / 57600), q = Math.floor((tot % 57600) / 2400), s = (tot % 2400) / 100;
   return `${f} ف  ${q} ط  ${s.toFixed(2)} س`;
 }
 

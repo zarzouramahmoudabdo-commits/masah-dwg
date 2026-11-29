@@ -353,7 +353,7 @@ export function segsNear(D, x, y, r) {
   if (cells) for (const k of cells) { const a = G.segs.get(k); if (a) for (const s of a) set.add(s); }
   const res = [];
   for (const s of set) {
-    const L = D.layers[D.polys[G.SP[s]].L]; if (!L.visible) continue;
+    const P0 = D.polys[G.SP[s]]; if (P0.gone || !D.layers[P0.L].visible) continue;
     const S = G.S; const c = closestOnSeg(S[s * 4], S[s * 4 + 1], S[s * 4 + 2], S[s * 4 + 3], x, y);
     const d = Math.hypot(c.x - x, c.y - y);
     if (d <= r) res.push({ s, d, x: c.x, y: c.y });
@@ -411,4 +411,23 @@ function junkText(s) {
     if (num / s.length >= 0.8) return true;
   }
   return false;
+}
+
+// كل مقاطع اللوحة الظاهرة داخل مستطيل → [{A,B,pi}]
+export function segsInBox(D, x0, y0, x1, y1) {
+  const G = D && D.grid; if (!G) return [];
+  const cl = v => Math.max(-1, Math.min(257, v));
+  const i0 = cl(Math.floor((x0 - G.x0) / G.cs)), i1 = cl(Math.floor((x1 - G.x0) / G.cs));
+  const j0 = cl(Math.floor((y0 - G.y0) / G.cs)), j1 = cl(Math.floor((y1 - G.y0) / G.cs));
+  const set = new Set(G.big);
+  if ((i1 - i0 + 1) * (j1 - j0 + 1) <= 70000) { for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const a = G.segs.get(i * 100003 + j); if (a) for (const q of a) set.add(q); } }
+  else for (const a of G.segs.values()) for (const q of a) set.add(q);
+  const out = [], S = G.S;
+  for (const q of set) {
+    const P0 = D.polys[G.SP[q]]; if (P0.gone || !D.layers[P0.L].visible) continue;
+    const k = q * 4, ax = S[k], ay = S[k + 1], bx = S[k + 2], by = S[k + 3];
+    if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
+    out.push({ A: { x: ax, y: ay }, B: { x: bx, y: by }, pi: G.SP[q] });
+  }
+  return out;
 }

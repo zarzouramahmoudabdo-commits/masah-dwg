@@ -154,3 +154,7 @@ html.light #gpsBadge b{color:#05213d}
 #snapBadge.off{color:var(--mut);text-decoration:line-through}
 html.light #pTool{background:#dff3ee;border-color:#a8d8cc}
 html.light #promptTxt{color:#0d3d35}
+.hm-bk{display:flex;gap:8px;margin:14px 0 4px}
+.hm-bk button{flex:1;border:1px solid var(--line);background:var(--panel2);border-radius:12px;padding:10px 6px;font-size:13px}
+.phs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.phs img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}

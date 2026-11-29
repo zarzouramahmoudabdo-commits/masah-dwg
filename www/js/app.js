@@ -2,7 +2,7 @@
 import * as U from './util.js';
 import { parseDXF } from './dxf.js';
 import { parseDWG, warmup } from './dwg.js';
-import { buildDrawing, snapQuery, pickPoly, segsNear } from './drawing.js';
+import { buildDrawing, snapQuery, pickPoly, segsNear, segsInBox } from './drawing.js';
 import * as PT from './points.js';
 import * as N from './native.js';
 import * as ST from './store.js';
@@ -168,13 +168,14 @@ function addPoint(p) {
   S.points.push(q); S.ptMap.set(id, q); return q;
 }
 function snapshot() {
-  S.undo.push(JSON.stringify({ p: S.points, o: S.objs }));
-  if (S.undo.length > 80) S.undo.shift();
+  const js = JSON.stringify({ p: S.points, o: S.objs, g: S.gone || [] }); S.undo.push(js);
+  const cap = Math.max(8, Math.min(80, Math.floor(40e6 / (js.length * 2 + 1))));
+  while (S.undo.length > cap) S.undo.shift();
   S.redo.length = 0;
 }
-function restore(js) { const o = JSON.parse(js); S.points = o.p; S.objs = o.o; reindex(); changed(false); }
-function undo() { if (!S.undo.length) return toast('لا يوجد ما يمكن التراجع عنه'); S.redo.push(JSON.stringify({ p: S.points, o: S.objs })); restore(S.undo.pop()); toast('تم التراجع'); }
-function redoF() { if (!S.redo.length) return toast('لا يوجد'); S.undo.push(JSON.stringify({ p: S.points, o: S.objs })); restore(S.redo.pop()); toast('تمت الإعادة'); }
+function restore(js) { const o = JSON.parse(js); S.points = o.p; S.objs = o.o; S.gone = o.g || []; applyGone(); reindex(); changed(false); }
+function undo() { if (!S.undo.length) return toast('لا يوجد ما يمكن التراجع عنه'); S.redo.push(JSON.stringify({ p: S.points, o: S.objs, g: S.gone || [] })); restore(S.undo.pop()); toast('تم التراجع'); }
+function redoF() { if (!S.redo.length) return toast('لا يوجد'); S.undo.push(JSON.stringify({ p: S.points, o: S.objs, g: S.gone || [] })); restore(S.redo.pop()); toast('تمت الإعادة'); }
 function changed(snap = true) {
   updateEmpty(); redraw();
   saveProjectSoon();
@@ -256,6 +257,7 @@ function render() {
       if (!D.layers[g.L].visible) continue;
       ctx.strokeStyle = adj(g.c); ctx.beginPath();
       for (const p of g.items) {
+        if (p.gone) continue;
         const b = p.bb; if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) continue;
         if (b[2] - b[0] < minSz && b[3] - b[1] < minSz) continue;
         const a = p.p, n = a.length; let px = hw + (a[0] - cx) * s, py = hh - (a[1] - cy) * s; let pen = false;
@@ -362,6 +364,7 @@ function strokePts(pts, closed) {
   if (closed) ctx.closePath();
 }
 function drawObjs(adj) {
+  S._adj = adj;
   for (let i = 0; i < S.objs.length; i++) drawObj(S.objs[i], S.selObj === i ? '#ff4d6d' : null);
 }
 // color: لون إجباري (تحديد/معاينة) أو null للون الافتراضي
@@ -378,7 +381,7 @@ function drawObj(o, color) {
     if (S.set.feddan) { ctx.font = `${S.set.labelPx}px sans-serif`; ctx.fillText(U.areaUnits(a), x, y + S.set.labelPx + 3); }
     ctx.textAlign = 'start'; ctx.direction = 'ltr';
   } else if (o.t === 'line' && S.show.lines) {
-    const P = o.v.map(res); strokePts(P, o.closed); ctx.strokeStyle = lineC; ctx.lineWidth = lw; ctx.stroke();
+    const P = o.v.map(res); strokePts(P, o.closed); ctx.strokeStyle = !color && o.col ? (S._adj ? S._adj(o.col) : o.col) : lineC; ctx.lineWidth = o.col && !color ? 1.2 : lw; ctx.stroke();
   } else if (o.t === 'circle' && S.show.lines) {
     const c = res(o.c); const [x, y] = w2s(c.x, c.y); ctx.beginPath(); ctx.arc(x, y, Math.max(0.5, o.r * S.view.s), 0, U.PI2); ctx.strokeStyle = lineC; ctx.lineWidth = lw; ctx.stroke();
   } else if (o.t === 'arc' && S.show.lines) {
@@ -823,6 +826,8 @@ function pointSheet(p) {
   sheet(`نقطة ${U.esc(p.id)}`, `
     <div class="row2"><div class="fld"><label>رقم النقطة</label><input id="pId" dir="ltr" value="${U.esc(p.id)}"></div><div class="fld"><label>الكود</label><input id="pC" value="${U.esc(p.code)}"></div></div>
     <div class="row3"><div class="fld"><label>E شرقي</label><input id="pE" dir="ltr" inputmode="decimal" value="${p.e.toFixed(4)}"></div><div class="fld"><label>N شمالي</label><input id="pN" dir="ltr" inputmode="decimal" value="${p.n.toFixed(4)}"></div><div class="fld"><label>Z منسوب</label><input id="pZ" dir="ltr" inputmode="decimal" value="${(+p.z || 0).toFixed(3)}"></div></div>
+    <div class="fld"><label>ملاحظة</label><textarea id="pNote" rows="2">${U.esc(p.note || '')}</textarea></div>
+    <div class="phs" id="pPhs">${(p.ph || []).map((u, i) => `<img src="${u}" data-i="${i}">`).join('')}<button class="btn" id="pPh">📷 صورة</button></div>
     <div class="muted">المصدر: ${U.esc(p.src || '')}</div>
     <div class="acts"><button class="btn bad" id="pDel">مسح</button><button class="btn" id="pMv">تحريك بالإصبع</button><button class="btn" id="pZm">تكبير عليها</button><button class="btn" id="pNav">🧭 توجيه GPS</button><button class="btn pri" id="pSave">حفظ</button></div>`, s => {
     s.querySelector('#pSave').onclick = () => {
@@ -831,11 +836,13 @@ function pointSheet(p) {
       snapshot();
       if (nid !== p.id) { const old = p.id; for (const o of S.objs) for (const r of [o.a, o.b, o.c, ...(o.v || [])]) if (r && r.p === old) r.p = nid; p.id = nid; }
       p.e = parseFloat(s.querySelector('#pE').value) || p.e; p.n = parseFloat(s.querySelector('#pN').value) || p.n;
-      p.z = parseFloat(s.querySelector('#pZ').value) || 0; p.code = s.querySelector('#pC').value;
+      p.z = parseFloat(s.querySelector('#pZ').value) || 0; p.code = s.querySelector('#pC').value; p.note = s.querySelector('#pNote').value.trim() || undefined;
       reindex(); closeSheet(); changed(); toast('تم الحفظ');
     };
     s.querySelector('#pDel').onclick = () => { snapshot(); S.points = S.points.filter(q => q !== p); reindex(); closeSheet(); changed(); };
     s.querySelector('#pZm').onclick = () => { closeSheet(); zoomToPoint(p); };
+    s.querySelector('#pPh').onclick = async () => { const f = await pickImage(); if (!f) return; try { const u = await shrinkImage(f); snapshot(); p.ph = [...(p.ph || []), u]; changed(); pointSheet(p); toast('تم حفظ الصورة'); } catch { toast('تعذر قراءة الصورة'); } };
+    s.querySelectorAll('#pPhs img').forEach(im => im.onclick = () => { const i = +im.dataset.i; const v = sheet(`صورة النقطة ${U.esc(p.id)}`, `<img src="${p.ph[i]}" style="width:100%;border-radius:10px"><div class="acts"><button class="btn bad" id="phDel">مسح الصورة</button><button class="btn" id="phShare">مشاركة</button><button class="btn pri" id="phBack">رجوع</button></div>`); v.querySelector('#phBack').onclick = () => pointSheet(p); v.querySelector('#phShare').onclick = () => exportData(`point-${p.id}-${i + 1}.jpg`, U.bytesFromB64(p.ph[i].split(',')[1]), 'image/jpeg'); v.querySelector('#phDel').onclick = () => { snapshot(); p.ph.splice(i, 1); if (!p.ph.length) delete p.ph; changed(); pointSheet(p); }; });
     s.querySelector('#pNav').onclick = () => { closeSheet(); gpsGuide({ x: p.e, y: p.n, id: p.id }); };
     s.querySelector('#pMv').onclick = () => { closeSheet(); setTool('move'); S.tool.picks = [{ x: p.e, y: p.n, z: p.z, pid: p.id }]; refreshTool(); };
   });
@@ -973,6 +980,7 @@ async function loadDrawing(f, kind, silent, cached) {
     updateEmpty();
   } catch (e) {
     console.error(e);
+    if (e instanceof RangeError || /memory|allocation|OOM/i.test(e.message || '')) e = new Error('اللوحة كبيرة على ذاكرة الموبايل. جرّب تحفظها DXF من غير الطبقات اللي مش محتاجها، أو اقفل التطبيقات التانية وجرّب تاني');
     toast('خطأ: ' + (e.message || e), 6000);
     if (kind === 'dwg' && !silent) sheet('تعذر فتح ملف DWG', `<p>${U.esc(e.message || e)}</p><p class="muted">• أول مرة يحتاج التطبيق إنترنت لتحميل محرك DWG.<br>• لو اللوحة بإصدار حديث جداً أو تالفة، احفظها من الأوتوكاد بصيغة DXF أو DWG 2013 وافتحها.</p><div class="acts"><button class="btn pri" data-close>حسناً</button></div>`);
   } finally { busy(false); redraw(); }
@@ -1317,6 +1325,7 @@ function buildDXF(withDrawing) {
 async function loadProjectFile(f) {
   try {
     const j = JSON.parse(U.decodeText(f.bytes));
+    if (j.backup) return restoreBackup(j);
     if (!j.points) throw new Error('ملف غير صحيح');
     let dw = null;
     if (j.drawing && j.drawing.b64) dw = { name: j.drawing.name, kind: j.drawing.kind, bytes: U.bytesFromB64(j.drawing.b64) };
@@ -1441,6 +1450,9 @@ document.addEventListener('click', async e => {
   else if (a === 'layprev') layPrev();
   else if (a === 'style') styleSheet();
   else if (a === 'help') helpSheet();
+  else if (a === 'crsconv') crsConvert();
+  else if (a === 'backup') backupAll();
+  else if (a === 'restore') { const f = await pickFile(); if (f) loadProjectFile(f); }
   else if (a === 'gps') gpsButton();
   else if (a === 'table') tableSheet();
   else if (a === 'layers') layersSheet();
@@ -1729,12 +1741,12 @@ function layPrev() { const h = S.layHist && S.layHist.pop(); if (!h || !S.D) ret
 const CATS = [
   { k: 'select', ic: '👆', t: 'تحديد', tool: 'select' },
   { k: 'draw', ic: '✏️', t: 'رسم', items: [['tool', 'seg', '╱', 'خط'], ['tool', 'line', '〰️', 'خط متعدد'], ['tool', 'rect', '▭', 'مستطيل'], ['tool', 'circle', '◯', 'دائرة'], ['tool', 'arc3', '◠', 'قوس'], ['tool', 'text', '🅰', 'نص'], ['tool', 'divide', '⋯', 'تقسيم'], ['tool', 'addpt', '➕', 'نقطة']] },
-  { k: 'edit', ic: '📝', t: 'تحرير', items: [['tool', 'offset', '⫽', 'إزاحة Offset'], ['tool', 'erase', '🗑️', 'حذف'], ['tool', 'copy', '⧉', 'نسخ'], ['tool', 'moveo', '✥', 'نقل'], ['tool', 'rotate', '⟳', 'تدوير'], ['tool', 'mirror', '⇋', 'مرآة'], ['tool', 'scale', '⤡', 'مقياس'], ['tool', 'move', '📍', 'تحريك نقطة'], ['act', 'undo', '↶', 'تراجع'], ['act', 'redo', '↷', 'إعادة']] },
+  { k: 'edit', ic: '📝', t: 'تحرير', items: [['tool', 'offset', '⫽', 'إزاحة Offset'], ['tool', 'trim', '✂️', 'قص Trim'], ['tool', 'extend', '↦', 'مد Extend'], ['tool', 'fillet', '⌐', 'ركن Fillet'], ['tool', 'erase', '🗑️', 'حذف'], ['tool', 'copy', '⧉', 'نسخ'], ['tool', 'moveo', '✥', 'نقل'], ['tool', 'rotate', '⟳', 'تدوير'], ['tool', 'mirror', '⇋', 'مرآة'], ['tool', 'scale', '⤡', 'مقياس'], ['tool', 'move', '📍', 'تحريك نقطة'], ['act', 'undo', '↶', 'تراجع'], ['act', 'redo', '↷', 'إعادة']] },
   { k: 'measure', ic: '📏', t: 'قياس', items: [['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
   { k: 'dim', ic: '↔️', t: 'البعد', items: [['tool', 'dim', '↗', 'محاذاة'], ['tool', 'dimlin', '↔', 'خطي'], ['tool', 'dimang', '∡', 'زاوي'], ['tool', 'dimrad', '◔', 'نصف القطر'], ['tool', 'dimdia', '⌀', 'القطر']] },
   { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'style', '🎨', 'شكل النقط']] },
-  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'gps', '📡', 'موقعي GPS'], ['tool', 'stake', '🎯', 'توقيع'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
-  { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'help', '❓', 'الدليل']] }
+  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'gps', '📡', 'موقعي GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '🎯', 'توقيع'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['tool', 'vol', '⛰️', 'حفر وردم'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
+  { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'backup', '🛟', 'نسخة احتياطية'], ['act', 'help', '❓', 'الدليل']] }
 ];
 let openCat = null;
 function renderCats() {
@@ -1797,6 +1809,521 @@ window.__masahBack = () => {
   return false;
 };
 
+
+// ================= قص • مد • Fillet =================
+// خطوط اللوحة اللي اتعدلت بتتحول لرسوماتك وتختفي من اللوحة
+function applyGone() { if (!S.D) return; const g = new Set(S.gone || []); S.D.polys.forEach((p, i) => { p.gone = g.has(i); }); }
+function adoptPoly(pi) {
+  const poly = S.D.polys[pi]; const v = []; for (let k = 0; k < poly.p.length; k += 2) v.push({ x: poly.p[k], y: poly.p[k + 1] });
+  if (poly.closed && v.length > 2 && U.dist2(v[0], v[v.length - 1]) < 1e-9) v.pop();
+  S.gone = S.gone || []; S.gone.push(pi); poly.gone = true;
+  S.objs.push({ t: 'line', v, closed: !!poly.closed, col: poly.c, lay: S.D.layers[poly.L] && S.D.layers[poly.L].name });
+  return S.objs.length - 1;
+}
+// الكيان اللي تحت الإصبع كهدف تعديل: {oi} لرسوماتك أو {pi} لخط من اللوحة
+function editTarget(sx, sy) {
+  const h = hitTest(sx, sy);
+  if (h && h.obj != null && ['line', 'circle', 'arc'].includes(S.objs[h.obj].t)) return { oi: h.obj };
+  if (S.D && S.show.drawing) { const [wx, wy] = s2w(sx, sy); const pi = pickPoly(S.D, wx, wy, snapR() / S.view.s); if (pi >= 0) return { pi }; }
+  return null;
+}
+function ensureObj(tg) { return tg.oi != null ? tg.oi : adoptPoly(tg.pi); }
+function cumLen(P, closed) { const c = [0]; const n = closed ? P.length : P.length - 1; for (let i = 0; i < n; i++) c.push(c[i] + U.dist2(P[i], P[(i + 1) % P.length])); return c; }
+function closestS(P, closed, q) {
+  const c = cumLen(P, closed); let best = { d: Infinity };
+  for (let i = 0; i < c.length - 1; i++) { const a = P[i], b = P[(i + 1) % P.length]; const L = c[i + 1] - c[i]; const cp = U.closestOnSeg(a.x, a.y, b.x, b.y, q.x, q.y); const d = Math.hypot(cp.x - q.x, cp.y - q.y); if (d < best.d) best = { d, s: c[i] + (L ? U.dist2(a, cp) : 0), i, x: cp.x, y: cp.y }; }
+  return best;
+}
+function ptAtS(P, closed, c, s) {
+  const n = c.length - 1;
+  for (let i = 0; i < n; i++) if (s <= c[i + 1] + 1e-9 || i === n - 1) { const a = P[i], b = P[(i + 1) % P.length], L = c[i + 1] - c[i]; const t = L ? Math.max(0, Math.min(1, (s - c[i]) / L)) : 0; return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, i }; }
+  return P[P.length - 1];
+}
+function slice(P, closed, c, s0, s1) { // من s0 لـ s1 (مع اللف للمقفول)
+  const tot = c[c.length - 1]; const out = [ptAtS(P, closed, c, s0)];
+  const push = q => { if (U.dist2(out[out.length - 1], q) > 1e-9) out.push({ x: q.x, y: q.y }); };
+  if (s1 >= s0) { for (let i = 1; i < c.length - 1; i++) if (c[i] > s0 && c[i] < s1) push(P[i % P.length]); }
+  else { for (let i = 1; i < c.length; i++) if (c[i] > s0) push(P[i % P.length]); for (let i = 1; i < c.length - 1; i++) if (c[i] < s1) push(P[i]); }
+  push(ptAtS(P, closed, c, s1 >= s0 ? s1 : s1)); return out;
+}
+// الحدود (لكل الكيانات ما عدا الهدف) داخل مستطيل
+function bounds(x0, y0, x1, y1, skipOi) {
+  const segs = [], circs = [];
+  S.objs.forEach((o, i) => {
+    if (i === skipOi) return;
+    if (o.t === 'circle') { const c = res(o.c); if (c.x + o.r >= x0 && c.x - o.r <= x1 && c.y + o.r >= y0 && c.y - o.r <= y1) circs.push({ x: c.x, y: c.y, r: o.r }); return; }
+    if (o.t === 'arc') { const g = objGeom(o); if (g && g.arc) { circs.push({ x: g.arc.x, y: g.arc.y, r: g.arc.r, arc: g.arc }); return; } }
+    let P = null, cl = false;
+    if (o.t === 'line' || o.t === 'area') { P = o.v.map(res); cl = o.t === 'area' || !!o.closed; }
+    if (!P) return;
+    for (let k = 0; k < P.length - (cl ? 0 : 1); k++) { const A = P[k], B = P[(k + 1) % P.length]; if (Math.max(A.x, B.x) < x0 || Math.min(A.x, B.x) > x1 || Math.max(A.y, B.y) < y0 || Math.min(A.y, B.y) > y1) continue; segs.push({ A, B }); }
+  });
+  if (S.D && S.show.drawing) for (const q of segsInBox(S.D, x0, y0, x1, y1)) segs.push(q);
+  return { segs, circs };
+}
+function inArc(ai, x, y) { let u = Math.atan2(y - ai.y, x - ai.x) - ai.a0; if (ai.sw >= 0) { u = U.normAng(u); return u <= ai.sw + 1e-9; } u = U.normAng(-u); return u <= -ai.sw + 1e-9; }
+// تقاطع مقطع AB (t في [0,1]) مع دائرة
+function segCirc(A, B, c, seg = true) {
+  const dx = B.x - A.x, dy = B.y - A.y, fx = A.x - c.x, fy = A.y - c.y;
+  const a = dx * dx + dy * dy, b = 2 * (fx * dx + fy * dy), cc = fx * fx + fy * fy - c.r * c.r; const D = b * b - 4 * a * cc;
+  if (D < 0 || !a) return []; const r = Math.sqrt(D), out = [];
+  for (const t of [(-b - r) / (2 * a), (-b + r) / (2 * a)]) { if (seg && (t < -1e-9 || t > 1 + 1e-9)) continue; const x = A.x + t * dx, y = A.y + t * dy; if (c.arc && !inArc(c.arc, x, y)) continue; out.push({ t, x, y }); }
+  return out;
+}
+function segXT(A, B, C, D) { // t على AB، والتقاطع لازم يكون جوه CD
+  const r1x = B.x - A.x, r1y = B.y - A.y, r2x = D.x - C.x, r2y = D.y - C.y, den = r1x * r2y - r1y * r2x;
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((C.x - A.x) * r2y - (C.y - A.y) * r2x) / den, u = ((C.x - A.x) * r1y - (C.y - A.y) * r1x) / den;
+  if (u < -1e-9 || u > 1 + 1e-9) return null; return { t, x: A.x + t * r1x, y: A.y + t * r1y };
+}
+function lineObjPts(o) { return o.v.map(res); }
+
+TOOLS.trim = {
+  prompt: () => 'اضغط على الجزء اللي عايز تقصه (بيتقص لحد أقرب خطين بيقطعوه)',
+  pick(t, p) {
+    const [sx, sy] = tapXY(p); const tg = editTarget(sx, sy); if (!tg) return toast('اضغط على خط أو دائرة');
+    const q = { x: s2w(sx, sy)[0], y: s2w(sx, sy)[1] };
+    // الهندسة قبل التحويل
+    let o = tg.oi != null ? S.objs[tg.oi] : null;
+    if (o && (o.t === 'circle' || o.t === 'arc')) return trimCurve(tg.oi, q);
+    const P = o ? lineObjPts(o) : (() => { const poly = S.D.polys[tg.pi], v = []; for (let k = 0; k < poly.p.length; k += 2) v.push({ x: poly.p[k], y: poly.p[k + 1] }); if (poly.closed && v.length > 2 && U.dist2(v[0], v[v.length - 1]) < 1e-9) v.pop(); return v; })();
+    const closed = o ? !!o.closed : !!S.D.polys[tg.pi].closed;
+    if (P.length < 2) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const a of P) { x0 = Math.min(x0, a.x); y0 = Math.min(y0, a.y); x1 = Math.max(x1, a.x); y1 = Math.max(y1, a.y); }
+    const pad = Math.max(x1 - x0, y1 - y0) * 0.01 + 1e-6;
+    const B = bounds(x0 - pad, y0 - pad, x1 + pad, y1 + pad, tg.oi);
+    if (tg.pi != null) B.segs = B.segs.filter(sg => sg.pi !== tg.pi);
+    const c = cumLen(P, closed), cuts = [];
+    for (let i = 0; i < c.length - 1; i++) {
+      const A = P[i], Bp = P[(i + 1) % P.length], L = c[i + 1] - c[i]; if (!L) continue;
+      for (const sg of B.segs) { const r = segXT(A, Bp, sg.A, sg.B); if (r && r.t >= -1e-9 && r.t <= 1 + 1e-9) cuts.push(c[i] + r.t * L); }
+      for (const ci of B.circs) for (const r of segCirc(A, Bp, ci)) cuts.push(c[i] + r.t * L);
+    }
+    const tot = c[c.length - 1], st = closestS(P, closed, q).s, eps = tot * 1e-7 + 1e-7;
+    const below = cuts.filter(s => s < st - eps), above = cuts.filter(s => s > st + eps);
+    if (closed && cuts.length < 2) return toast('الشكل المقفول محتاج خطين بيقطعوه');
+    snapshot();
+    const oi = ensureObj(tg); const base = S.objs[oi]; const keep = { col: base.col, lay: base.lay };
+    let pieces = [];
+    if (!closed) {
+      const lo = below.length ? Math.max(...below) : null, hi = above.length ? Math.min(...above) : null;
+      if (lo != null && lo > eps) pieces.push(slice(P, false, c, 0, lo));
+      if (hi != null && hi < tot - eps) pieces.push(slice(P, false, c, hi, tot));
+    } else {
+      const lo = below.length ? Math.max(...below) : Math.max(...cuts), hi = above.length ? Math.min(...above) : Math.min(...cuts);
+      pieces.push(slice(P, true, c, hi, lo));
+    }
+    S.objs.splice(oi, 1, ...pieces.filter(v => v.length >= 2).map(v => ({ t: 'line', v, ...keep })));
+    S.selObj = null; changed(); toast(pieces.length ? '✂️ تم القص' : 'اتمسح الخط كله (مفيش حاجة بتقطعه)');
+  },
+  draw() { }
+};
+function trimCurve(oi, q) {
+  const o = S.objs[oi], g = objGeom(o); const C = g.circle || g.arc;
+  const B = bounds(C.x - C.r * 1.01, C.y - C.r * 1.01, C.x + C.r * 1.01, C.y + C.r * 1.01, oi);
+  const angs = [];
+  for (const sg of B.segs) for (const r of segCirc(sg.A, sg.B, { x: C.x, y: C.y, r: C.r })) angs.push(Math.atan2(r.y - C.y, r.x - C.x));
+  for (const ci of B.circs) { // دائرة × دائرة
+    const d = Math.hypot(ci.x - C.x, ci.y - C.y); if (d < 1e-9 || d > C.r + ci.r || d < Math.abs(C.r - ci.r)) continue;
+    const a = (C.r * C.r - ci.r * ci.r + d * d) / (2 * d), h = Math.sqrt(Math.max(0, C.r * C.r - a * a));
+    const mx = C.x + a * (ci.x - C.x) / d, my = C.y + a * (ci.y - C.y) / d;
+    for (const s of [1, -1]) { const x = mx + s * h * (ci.y - C.y) / d, y = my - s * h * (ci.x - C.x) / d; if (ci.arc && !inArc(ci.arc, x, y)) continue; angs.push(Math.atan2(y - C.y, x - C.x)); }
+  }
+  const tq = Math.atan2(q.y - C.y, q.x - C.x);
+  const mk = (a0, sw) => { const p = a => ({ x: C.x + C.r * Math.cos(a), y: C.y + C.r * Math.sin(a) }); return { t: 'arc', v: [p(a0), p(a0 + sw / 2), p(a0 + sw)], col: o.col }; };
+  snapshot();
+  if (o.t === 'circle') {
+    if (angs.length < 2) { S.undo.pop(); return toast('الدائرة محتاجة خطين بيقطعوها'); }
+    const us = angs.map(a => U.normAng(a - tq)); const hi = Math.min(...us), lo = Math.max(...us);
+    S.objs.splice(oi, 1, mk(tq + hi, lo - hi));
+  } else {
+    const ai = g.arc, dir = ai.sw >= 0 ? 1 : -1, span = Math.abs(ai.sw);
+    const u = a => U.normAng((a - ai.a0) * dir); const uq = u(tq);
+    const cuts = angs.map(u).filter(x => x > 1e-9 && x < span - 1e-9);
+    const lo = cuts.filter(x => x < uq), hi = cuts.filter(x => x > uq);
+    const L = lo.length ? Math.max(...lo) : null, H = hi.length ? Math.min(...hi) : null;
+    const out = []; if (L != null) out.push(mk(ai.a0, dir * L)); if (H != null) out.push(mk(ai.a0 + dir * H, dir * (span - H)));
+    S.objs.splice(oi, 1, ...out);
+  }
+  S.selObj = null; changed(); toast('✂️ تم القص');
+}
+
+TOOLS.extend = {
+  prompt: () => 'اضغط قرب طرف الخط اللي عايز تمده (بيتمد لحد أول خط يقابله)',
+  pick(t, p) {
+    const [sx, sy] = tapXY(p); const tg = editTarget(sx, sy); if (!tg) return toast('اضغط على خط');
+    if (tg.oi != null && S.objs[tg.oi].t !== 'line') return toast('المد للخطوط بس');
+    const q = { x: s2w(sx, sy)[0], y: s2w(sx, sy)[1] };
+    const P = tg.oi != null ? lineObjPts(S.objs[tg.oi]) : (() => { const poly = S.D.polys[tg.pi], v = []; for (let k = 0; k < poly.p.length; k += 2) v.push({ x: poly.p[k], y: poly.p[k + 1] }); return v; })();
+    const closed = tg.oi != null ? !!S.objs[tg.oi].closed : S.D.polys[tg.pi].closed;
+    if (closed || P.length < 2) return toast('الخط مقفول — مينفعش يتمد');
+    const c = cumLen(P, false), st = closestS(P, false, q).s, atStart = st < c[c.length - 1] / 2;
+    const E = atStart ? P[0] : P[P.length - 1], F = atStart ? P[1] : P[P.length - 2];
+    const L0 = U.dist2(F, E); if (!L0) return; const ux = (E.x - F.x) / L0, uy = (E.y - F.y) / L0;
+    const ext = S.D && S.D.fullExt; const maxL = Math.max(1000, ext ? Math.hypot(ext.x1 - ext.x0, ext.y1 - ext.y0) * 2 : 0, ...S.points.map(p => Math.hypot(p.e - E.x, p.n - E.y)));
+    const step = Math.max(maxL / 40, 1);
+    let hit = null;
+    for (let s0 = 0; s0 < maxL && !hit; s0 += step) {
+      const A = { x: E.x + ux * s0, y: E.y + uy * s0 }, Bq = { x: E.x + ux * (s0 + step), y: E.y + uy * (s0 + step) };
+      const Bd = bounds(Math.min(A.x, Bq.x) - 1e-6, Math.min(A.y, Bq.y) - 1e-6, Math.max(A.x, Bq.x) + 1e-6, Math.max(A.y, Bq.y) + 1e-6, tg.oi);
+      if (tg.pi != null) Bd.segs = Bd.segs.filter(sg => sg.pi !== tg.pi);
+      const R = { x: E.x + ux * maxL, y: E.y + uy * maxL };
+      let best = null;
+      for (const sg of Bd.segs) { const r = segXT(E, R, sg.A, sg.B); if (r && r.t * maxL > 1e-6 && (!best || r.t < best.t)) best = r; }
+      for (const ci of Bd.circs) for (const r of segCirc(E, R, ci)) if (r.t * maxL > 1e-6 && (!best || r.t < best.t)) best = r;
+      if (best && best.t * maxL <= s0 + step + 1e-6) hit = best;
+    }
+    if (!hit) return toast('مفيش خط قدامه يتمد له');
+    snapshot(); const oi = ensureObj(tg); const o = S.objs[oi];
+    if (atStart) o.v[0] = { x: hit.x, y: hit.y }; else o.v[o.v.length - 1] = { x: hit.x, y: hit.y };
+    changed(); toast(`↦ اتمد ${fmt(hit.t * maxL)} م`);
+  },
+  draw() { }
+};
+
+TOOLS.fillet = {
+  prompt: t => t.r == null ? 'اكتب نصف القطر (0 = ركن حاد)' : !t.a ? `اختر الخط الأول (نصف القطر ${fmt(t.r)})` : 'اختر الخط التاني',
+  start: t => { t.r = S.set.filR ?? 0; },
+  pick(t, p) {
+    const [sx, sy] = tapXY(p); const tg = editTarget(sx, sy); if (!tg) return toast('اضغط على خط');
+    if (tg.oi != null && S.objs[tg.oi].t !== 'line') return toast('للخطوط بس');
+    const q = { x: s2w(sx, sy)[0], y: s2w(sx, sy)[1] };
+    const P = tg.oi != null ? lineObjPts(S.objs[tg.oi]) : (() => { const poly = S.D.polys[tg.pi], v = []; for (let k = 0; k < poly.p.length; k += 2) v.push({ x: poly.p[k], y: poly.p[k + 1] }); return v; })();
+    const closed = tg.oi != null ? !!S.objs[tg.oi].closed : S.D.polys[tg.pi].closed;
+    const cs = closestS(P, closed, q); const i = cs.i; const A = P[i], B = P[(i + 1) % P.length];
+    const pick = { tg, i, A, B, q: { x: cs.x, y: cs.y }, closed, n: P.length };
+    if (!t.a) { t.a = pick; return; }
+    const a = t.a; t.a = null;
+    if ((a.tg.oi != null && a.tg.oi === tg.oi) || (a.tg.pi != null && a.tg.pi === tg.pi)) return toast('اختار خطين مختلفين');
+    if (a.closed || closed) return toast('الخطوط المقفولة مش مدعومة في الـ Fillet');
+    const X = U.lineIntersect(a.A, a.B, pick.A, pick.B); if (!X) return toast('الخطين متوازيين');
+    const u1 = norm(a.q, X), u2 = norm(pick.q, X); if (!u1 || !u2) return toast('اضغط بعيد شوية عن نقطة التقاطع');
+    let T1 = X, T2 = X, arc = null;
+    if (t.r > 0) {
+      const phi = Math.acos(Math.max(-1, Math.min(1, u1.x * u2.x + u1.y * u2.y))); if (phi < 1e-6 || Math.PI - phi < 1e-6) return toast('الزاوية مش مناسبة');
+      const k = t.r / Math.tan(phi / 2); T1 = { x: X.x + u1.x * k, y: X.y + u1.y * k }; T2 = { x: X.x + u2.x * k, y: X.y + u2.y * k };
+      const bx = u1.x + u2.x, by = u1.y + u2.y, bl = Math.hypot(bx, by), dc = t.r / Math.sin(phi / 2);
+      const Cc = { x: X.x + bx / bl * dc, y: X.y + by / bl * dc }; const mx = X.x - Cc.x, my = X.y - Cc.y, ml = Math.hypot(mx, my);
+      arc = { t: 'arc', v: [T1, { x: Cc.x + mx / ml * t.r, y: Cc.y + my / ml * t.r }, T2] };
+    }
+    snapshot();
+    // تحويل خطوط اللوحة الأول (الترتيب مهم عشان الفهارس)
+    const o1 = ensureObj(a.tg), o2 = ensureObj(tg);
+    setEnd(S.objs[o1], a, T1); setEnd(S.objs[o2], pick, T2);
+    if (arc) S.objs.push(arc);
+    changed(); toast('✓ تم');
+  },
+  buttons: t => [{ t: `نصف القطر ${fmt(t.r ?? 0)} ✏️`, fn: async () => { const v = await form('نصف قطر الـ Fillet', [{ k: 'r', label: 'نصف القطر بالمتر (0 = ركن حاد)', type: 'num', value: String(t.r ?? 0) }]); const r = parseFloat(v && v.r); if (r >= 0) { t.r = r; S.set.filR = r; saveSet(); } refreshTool(); } }],
+  draw(t) { if (t.a) { ctx.strokeStyle = '#ff4d6d'; ctx.lineWidth = 3; const [x1, y1] = w2s(t.a.A.x, t.a.A.y), [x2, y2] = w2s(t.a.B.x, t.a.B.y); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); } }
+};
+function norm(p, X) { const dx = p.x - X.x, dy = p.y - X.y, L = Math.hypot(dx, dy); return L < 1e-9 ? null : { x: dx / L, y: dy / L }; }
+// يحرك طرف الخط عند المقطع المختار لنقطة T مع الاحتفاظ بالجزء اللي اتضغط عليه
+function setEnd(o, pk, T) {
+  const P = o.v; const i = pk.i, A = pk.A, B = pk.B;
+  const dx = B.x - A.x, dy = B.y - A.y, L2 = dx * dx + dy * dy || 1;
+  const tc = ((pk.q.x - A.x) * dx + (pk.q.y - A.y) * dy) / L2, tT = ((T.x - A.x) * dx + (T.y - A.y) * dy) / L2;
+  if (tT >= tc) o.v = [...P.slice(0, i + 1), { x: T.x, y: T.y }];
+  else o.v = [{ x: T.x, y: T.y }, ...P.slice(i + 1)];
+}
+
+// ================= اختيار شكل مقفول (للفرز والكشف) =================
+function polyAt(sx, sy) {
+  const h = hitTest(sx, sy);
+  if (h && h.obj != null) { const o = S.objs[h.obj]; if (o.t === 'area' || (o.t === 'line' && o.closed && o.v.length > 2)) return { P: o.v.map(res), oi: h.obj }; }
+  if (S.D && S.show.drawing) {
+    const [wx, wy] = s2w(sx, sy); const pi = pickPoly(S.D, wx, wy, snapR() / S.view.s);
+    if (pi >= 0) { const poly = S.D.polys[pi]; const v = []; for (let k = 0; k < poly.p.length; k += 2) v.push({ x: poly.p[k], y: poly.p[k + 1] }); if (v.length > 2 && U.dist2(v[0], v[v.length - 1]) < 1e-6) v.pop(); if (poly.closed || v.length > 2 && U.dist2(v[0], v[v.length - 1]) < 1e-6) return { P: v }; }
+  }
+  return null;
+}
+const FED = U.FEDDAN, QIR = FED / 24, SAHM = QIR / 24;
+const aU = a => `${fmt(a)} م² (${U.areaUnits(a)})`;
+// قص مضلع بنصف مستوى: يحتفظ بالنقط اللي n·p <= c
+function clipHalf(P, nx, ny, c) {
+  const out = []; const n = P.length;
+  for (let i = 0; i < n; i++) {
+    const A = P[i], B = P[(i + 1) % n], da = nx * A.x + ny * A.y - c, db = nx * B.x + ny * B.y - c;
+    if (da <= 0) out.push(A);
+    if ((da < 0 && db > 0) || (da > 0 && db < 0)) { const t = da / (da - db); out.push({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t }); }
+  }
+  return out;
+}
+const pArea = P => P.length < 3 ? 0 : Math.abs(U.polyArea(P));
+// الأجزاء اللي الخط n·p = c بيقطعها جوه المضلع
+function chords(P, nx, ny, c) {
+  const ux = -ny, uy = nx, xs = []; const n = P.length;
+  for (let i = 0; i < n; i++) {
+    const A = P[i], B = P[(i + 1) % n], da = nx * A.x + ny * A.y - c, db = nx * B.x + ny * B.y - c;
+    if ((da < 0) !== (db < 0)) { const t = da / (da - db); const q = { x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t }; xs.push({ q, s: q.x * ux + q.y * uy }); }
+  }
+  xs.sort((a, b) => a.s - b.s); const out = [];
+  for (let i = 0; i + 1 < xs.length; i += 2) out.push([xs[i].q, xs[i + 1].q]);
+  return out;
+}
+function bisect(f, lo, hi, target, it = 80) { let flo = f(lo) - target; for (let i = 0; i < it; i++) { const m = (lo + hi) / 2, fm = f(m) - target; if ((fm < 0) === (flo < 0)) { lo = m; flo = fm; } else hi = m; } return (lo + hi) / 2; }
+
+// ================= الفرز والتقسيم =================
+TOOLS.split = {
+  prompt: t => !t.P ? 'اضغط على حدود القطعة اللي عايز تقسمها' : t.mode === 'par' ? 'اضغط على الضلع اللي خط التقسيم هيبقى موازي له' : !t.Q ? 'اختر النقطة الثابتة اللي خط التقسيم هيعدي بيها' : 'اضغط جوه الجزء اللي عايزه ياخد المساحة المطلوبة',
+  async pick(t, p) {
+    if (!t.P) {
+      const [sx, sy] = tapXY(p); const g = polyAt(sx, sy); if (!g) return toast('اضغط على خط شكل مقفول (قطعة)');
+      t.P = g.P; t.oi = g.oi; const A = pArea(t.P);
+      const v = await form(`تقسيم قطعة مساحتها ${aU(A)}`, [
+        { k: 'mode', label: 'طريقة التقسيم', type: 'select', value: 'par', options: [['par', 'خط موازي لضلع'], ['pt', 'خط بيعدي بنقطة ثابتة']] },
+        { k: 'n', label: 'عدد قطع متساوية (سيبها 1 لو هتكتب مساحة)', type: 'num', value: '1' },
+        { type: 'row', items: [{ k: 'f', label: 'فدان', type: 'num' }, { k: 'q', label: 'قيراط', type: 'num' }, { k: 's', label: 'سهم', type: 'num' }] },
+        { k: 'm', label: 'أو المساحة بالمتر المربع', type: 'num' }], 'التالي');
+      if (!v) { t.P = null; return; }
+      const n = Math.max(1, parseInt(v.n) || 1);
+      const target = (parseFloat(v.f) || 0) * FED + (parseFloat(v.q) || 0) * QIR + (parseFloat(v.s) || 0) * SAHM + (parseFloat(v.m) || 0);
+      if (n === 1 && !(target > 0 && target < A)) { t.P = null; return toast('اكتب مساحة أقل من مساحة القطعة'); }
+      t.mode = v.mode; t.n = n; t.target = n > 1 ? A / n : target;
+      if (n > 1 && t.mode === 'pt') { t.mode = 'par'; toast('التقسيم لقطع متساوية بيبقى موازي لضلع'); }
+      return;
+    }
+    if (t.mode === 'par') {
+      const P = t.P; let bi = 0, bd = Infinity;
+      for (let i = 0; i < P.length; i++) { const A = P[i], B = P[(i + 1) % P.length]; const c = U.closestOnSeg(A.x, A.y, B.x, B.y, p.x, p.y); const d = Math.hypot(c.x - p.x, c.y - p.y); if (d < bd) { bd = d; bi = i; } }
+      const A = P[bi], B = P[(bi + 1) % P.length], L = U.dist2(A, B); let nx = -(B.y - A.y) / L, ny = (B.x - A.x) / L;
+      const cen = U.centroid(P); if (nx * (cen.x - A.x) + ny * (cen.y - A.y) < 0) { nx = -nx; ny = -ny; }
+      // h = n·(p-A) ≥ 0 جوه القطعة؛ نحتفظ بـ h <= d → clipHalf بـ n و c = n·A + d
+      const c0 = nx * A.x + ny * A.y; const hs = P.map(q => nx * q.x + ny * q.y - c0); const hmin = Math.min(...hs), hmax = Math.max(...hs);
+      const f = d => pArea(clipHalf(P, nx, ny, c0 + d));
+      const ds = []; for (let k = 1; k <= (t.n > 1 ? t.n - 1 : 1); k++) ds.push(bisect(f, hmin, hmax, t.target * k));
+      return splitFinish(t, ds.map(d => ({ nx, ny, c: c0 + d })));
+    }
+    if (!t.Q) { t.Q = { x: p.x, y: p.y }; return; }
+    const P = t.P, Q = t.Q, Sd = p;
+    const g = th => { const nx = -Math.sin(th), ny = Math.cos(th); return { nx: -nx, ny: -ny, c: -(nx * Q.x + ny * Q.y) }; }; // نحتفظ بـ n·(p-Q) >= 0
+    const f = th => { const h = g(th); return pArea(clipHalf(P, h.nx, h.ny, h.c)); };
+    const N = 720, roots = []; let prev = f(0) - t.target;
+    for (let i = 1; i <= N; i++) { const th = i / N * U.PI2, cur = f(th) - t.target; if ((cur < 0) !== (prev < 0)) roots.push(bisect(f, (i - 1) / N * U.PI2, th, t.target)); prev = cur; }
+    if (!roots.length) { t.Q = null; return toast('مينفعش من النقطة دي — جرّب نقطة تانية'); }
+    const ok = roots.find(th => { const h = g(th); const piece = clipHalf(P, h.nx, h.ny, h.c); return h.nx * Sd.x + h.ny * Sd.y - h.c <= 0 && inPoly(piece, Sd.x, Sd.y); }) ?? roots[0];
+    return splitFinish(t, [g(ok)]);
+  },
+  buttons: t => [t.P && { t: 'قطعة تانية', fn: () => { t.P = t.Q = null; refreshTool(); } }],
+  draw(t) {
+    if (t.P) { strokePts(t.P, true); ctx.strokeStyle = '#ff4d6d'; ctx.lineWidth = 2.5; ctx.stroke(); }
+    if (t.Q) markPicks([t.Q]);
+  }
+};
+function splitFinish(t, lines) {
+  const P = t.P; snapshot();
+  const pieces = []; let prevH = null;
+  for (const h of lines) { let pc = clipHalf(P, h.nx, h.ny, h.c); if (prevH) pc = clipHalf(pc, -prevH.nx, -prevH.ny, -prevH.c); pieces.push(pc); prevH = h; }
+  let rest = P; for (const h of lines.slice(-1)) rest = clipHalf(P, -h.nx, -h.ny, -h.c); pieces.push(rest);
+  const rows = []; const segs = [];
+  lines.forEach(h => { for (const [a, b] of chords(P, h.nx, h.ny, h.c)) { segs.push([a, b]); S.objs.push({ t: 'line', v: [a, b], col: '#ff6b6b' }); } });
+  if (t.oi != null && S.objs[t.oi] && S.objs[t.oi].t === 'area') S.objs.splice(t.oi, 1);
+  pieces.forEach((pc, i) => { if (pc.length > 2) { S.objs.push({ t: 'area', v: pc.map(q => ({ x: q.x, y: q.y })) }); rows.push([`القطعة ${i + 1}`, aU(pArea(pc))]); } });
+  segs.forEach((s, i) => rows.push([`خط التقسيم ${segs.length > 1 ? i + 1 : ''}`, `طول ${fmt(U.dist2(s[0], s[1]))} م`], ['  من', `E ${fmt(s[0].x)}  N ${fmt(s[0].y)}`], ['  إلى', `E ${fmt(s[1].x)}  N ${fmt(s[1].y)}`]));
+  changed(); showResult('نتيجة التقسيم', rows);
+  t.P = t.Q = null; t.oi = null;
+}
+
+// ================= كشف تحديد =================
+TOOLS.report = {
+  prompt: () => 'اضغط على حدود القطعة اللي عايز كشف تحديد ليها',
+  async pick(t, p) { const [sx, sy] = tapXY(p); const g = polyAt(sx, sy); if (!g) return toast('اضغط على خط شكل مقفول'); await makeReport(g.P); },
+  draw() { }
+};
+function reportCanvas(P0) {
+  // ترتيب مع عقارب الساعة، والبداية من الركن الشمالي الغربي
+  let P = P0.map(q => ({ x: q.x, y: q.y })); if (U.polyArea(P) > 0) P.reverse();
+  let si = 0; P.forEach((q, i) => { if (q.y - q.x > P[si].y - P[si].x) si = i; }); P = [...P.slice(si), ...P.slice(0, si)];
+  const names = P.map((q, i) => { const pt = S.points.find(s => Math.abs(s.e - q.x) < 0.005 && Math.abs(s.n - q.y) < 0.005); return pt ? String(pt.id) : String(i + 1); });
+  const W = 1240, H = 1754, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#111'; g.direction = 'rtl'; g.textAlign = 'center';
+  g.font = 'bold 46px sans-serif'; g.fillText('كشف تحديد', W / 2, 80);
+  g.font = '24px sans-serif'; const m = pjMeta(S.pid); g.fillText(`${m ? m.name : ''} • ${new Date().toLocaleDateString('ar-EG')}`, W / 2, 122);
+  g.strokeStyle = '#111'; g.lineWidth = 2; g.strokeRect(40, 150, W - 80, 700);
+  // الرسم
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of P) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+  const sc = Math.min((W - 300) / (x1 - x0 || 1), 560 / (y1 - y0 || 1)); const ox = W / 2 - (x0 + x1) / 2 * sc, oy = 500 + (y0 + y1) / 2 * sc;
+  const T = q => [ox + q.x * sc, oy - q.y * sc];
+  g.beginPath(); P.forEach((q, i) => { const [x, y] = T(q); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.fillStyle = 'rgba(47,179,154,.12)'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#0b6b5a'; g.stroke();
+  const cen = U.centroid(P); const [cx, cy] = T(cen);
+  g.font = '20px sans-serif'; g.fillStyle = '#c0392b';
+  P.forEach((q, i) => { const r = P[(i + 1) % P.length]; const [ax, ay] = T(q), [bx, by] = T(r); const mx = (ax + bx) / 2, my = (ay + by) / 2; let a = Math.atan2(by - ay, bx - ax); if (a > Math.PI / 2 || a < -Math.PI / 2) a += Math.PI; g.save(); g.translate(mx, my); g.rotate(a); g.fillText(fmt(U.dist2(q, r)), 0, -8); g.restore(); });
+  g.font = 'bold 22px sans-serif'; g.fillStyle = '#111';
+  P.forEach((q, i) => { const [x, y] = T(q); g.beginPath(); g.arc(x, y, 6, 0, U.PI2); g.fill(); const dx = x - cx, dy = y - cy, L = Math.hypot(dx, dy) || 1; g.fillText(names[i], x + dx / L * 24, y + dy / L * 24 + 8); });
+  g.font = 'bold 26px sans-serif'; g.fillStyle = '#0b6b5a'; const A = pArea(P); g.fillText(`${fmt(A)} م²`, cx, cy + 8);
+  // سهم الشمال
+  g.fillStyle = '#111'; g.beginPath(); g.moveTo(110, 190); g.lineTo(95, 240); g.lineTo(110, 230); g.lineTo(125, 240); g.closePath(); g.fill(); g.font = 'bold 24px sans-serif'; g.fillText('N', 110, 268);
+  // جدول الإحداثيات
+  let y = 905; g.font = 'bold 26px sans-serif'; g.textAlign = 'right'; g.fillText('إحداثيات الأركان', W - 60, y); y += 20;
+  const cols = [W - 60, W - 260, W - 560, W - 860]; const row = (cells, bold) => { g.font = (bold ? 'bold ' : '') + '22px sans-serif'; cells.forEach((c, i) => { g.textAlign = 'right'; g.fillText(c, cols[i], y + 30); }); g.strokeStyle = '#bbb'; g.lineWidth = 1; g.beginPath(); g.moveTo(60, y + 42); g.lineTo(W - 60, y + 42); g.stroke(); y += 42; };
+  const n = P.length, many = n > 14;
+  row(['النقطة', 'E شرقي', 'N شمالي', 'الضلع التالي'], true);
+  P.forEach((q, i) => { if (y > H - 260) return; const r = P[(i + 1) % n]; row([names[i], fmt(q.x), fmt(q.y), `${names[i]}←${names[(i + 1) % n]}  ${fmt(U.dist2(q, r))} م  \u2066${fA(U.azimuth(q, r))}\u2069`]); });
+  if (y > H - 260 && many) { g.font = '18px sans-serif'; g.fillText('(باقي الأركان في ملف CSV)', W - 60, y + 26); y += 30; }
+  y += 30; g.font = 'bold 28px sans-serif'; g.textAlign = 'right'; g.fillStyle = '#0b6b5a';
+  g.fillText(`المساحة: ${fmt(A)} م²  =  ${U.areaUnits(A)}`, W - 60, y + 20);
+  g.fillStyle = '#111'; g.font = '22px sans-serif'; g.fillText(`المحيط: ${fmt(U.polyPerim(P, true))} م    •    عدد الأركان: ${n}`, W - 60, y + 62);
+  g.font = '18px sans-serif'; g.textAlign = 'center'; g.fillStyle = '#777'; g.direction = 'ltr'; g.fillText('Masah DWG — Mahmoud A Zarzoura', W / 2, H - 40);
+  return cv;
+}
+function jpegPDF(jpg, w, h) {
+  const enc = s => new TextEncoder().encode(s); const parts = []; const offs = []; let len = 0;
+  const add = b => { parts.push(b); len += b.length; };
+  add(enc('%PDF-1.4\n'));
+  const obj = (n, body) => { offs[n] = len; add(enc(`${n} 0 obj\n`)); for (const b of body) add(typeof b === 'string' ? enc(b) : b); add(enc('\nendobj\n')); };
+  const PW = 595.28, PH = 841.89, cs = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q`;
+  obj(1, ['<< /Type /Catalog /Pages 2 0 R >>']);
+  obj(2, ['<< /Type /Pages /Kids [3 0 R] /Count 1 >>']);
+  obj(3, [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`]);
+  obj(4, [`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`, jpg, '\nendstream']);
+  obj(5, [`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`]);
+  const xref = len; let x = `xref\n0 6\n0000000000 65535 f \n`; for (let i = 1; i <= 5; i++) x += String(offs[i]).padStart(10, '0') + ' 00000 n \n';
+  add(enc(x + `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`));
+  const out = new Uint8Array(len); let o = 0; for (const b of parts) { out.set(b, o); o += b.length; } return out;
+}
+async function makeReport(P) {
+  const cv = reportCanvas(P);
+  const m = await menu('كشف تحديد', [{ ic: '📄', t: 'PDF', sub: 'للطباعة', v: 'pdf' }, { ic: '🖼️', t: 'صورة', sub: 'للواتساب', v: 'png' }, { ic: '📊', t: 'جدول CSV', v: 'csv' }]);
+  if (!m) return;
+  const bn = baseName() + '-كشف-تحديد';
+  if (m.v === 'csv') { let Q = P.map(q => ({ x: q.x, y: q.y })); const s = 'Point,E,N\n' + Q.map((q, i) => `${i + 1},${q.x.toFixed(3)},${q.y.toFixed(3)}`).join('\n') + `\nArea m2,${pArea(Q).toFixed(3)}\n`; return exportData(bn + '.csv', '﻿' + s, 'text/csv'); }
+  const url = cv.toDataURL(m.v === 'pdf' ? 'image/jpeg' : 'image/png', 0.92); const bytes = U.bytesFromB64(url.split(',')[1]);
+  if (m.v === 'png') return exportData(bn + '.png', bytes, 'image/png');
+  return exportData(bn + '.pdf', jpegPDF(bytes, cv.width, cv.height), 'application/pdf');
+}
+
+// ================= تحويل الإحداثيات بين الأحزمة =================
+async function crsConvert() {
+  const opts = Object.entries(GEO.CRS).map(([k, c]) => [k, c.t]);
+  const v = await form('تحويل الإحداثيات', [
+    { k: 'from', label: 'من نظام', type: 'select', value: S.crs || 'red', options: opts },
+    { k: 'to', label: 'إلى نظام', type: 'select', value: 'utm36', options: opts },
+    { k: 'how', label: 'هعمل إيه بالنتيجة', type: 'select', value: 'csv', options: [['csv', 'تصدير ملف CSV بالإحداثيات الجديدة'], ['apply', 'تحويل نقط ورسومات المشروع نفسه']] }], 'تحويل');
+  if (!v || v.from === v.to) return;
+  if (!S.points.length && v.how === 'csv') return toast('مفيش نقط');
+  const cv = (x, y) => { const ll = GEO.unproject(x, y, v.from); const r = GEO.project(ll.lat, ll.lon, v.to); return { x: r.e, y: r.n }; };
+  if (v.how === 'csv') {
+    const rows = S.points.map(p => { const q = cv(p.e, p.n); return `${p.id},${q.x.toFixed(3)},${q.y.toFixed(3)},${(+p.z || 0).toFixed(3)},${p.code || ''}`; });
+    return exportData(`${baseName()}-${v.to}.csv`, 'P,E,N,Z,Code\n' + rows.join('\n'), 'text/csv');
+  }
+  if (!(await confirmBox('هيتم تغيير إحداثيات كل النقط والرسومات المضافة (اللوحة نفسها مش هتتحرك). تقدر ترجع بالتراجع. نكمل؟', 'تحويل'))) return;
+  snapshot();
+  for (const p of S.points) { const q = cv(p.e, p.n); p.e = q.x; p.n = q.y; }
+  const walk = o => { if (!o || typeof o !== 'object') return; if (Array.isArray(o)) return o.forEach(walk); if (typeof o.x === 'number' && typeof o.y === 'number' && o.p == null) { const q = cv(o.x, o.y); o.x = q.x; o.y = q.y; } for (const k of ['a', 'b', 'c', 'v']) if (o[k]) walk(o[k]); };
+  S.objs.forEach(walk); S.crs = v.to; reindex(); changed(); zoomExtents();
+  toast('تم التحويل — الدقة حوالي متر بسبب معاملات التحويل التقريبية', 5000);
+}
+
+// ================= الميزانية وحساب الحفر والردم =================
+function delaunay(pts) {
+  const n = pts.length; if (n < 3) return [];
+  let mx = 0, my = 0; for (const p of pts) { mx += p.x; my += p.y; } mx /= n; my /= n;
+  const X = pts.map(p => p.x - mx), Y = pts.map(p => p.y - my);
+  let r = 0; for (let i = 0; i < n; i++) r = Math.max(r, Math.abs(X[i]), Math.abs(Y[i])); r = r * 20 + 1;
+  X.push(-r, r, 0); Y.push(-r, -r, r);
+  let tris = [mkT(n, n + 1, n + 2)];
+  function mkT(a, b, c) { const ax = X[a], ay = Y[a], bx = X[b], by = Y[b], cx = X[c], cy = Y[c]; const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by)); const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d, uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d; return { a, b, c, x: ux, y: uy, r2: (ax - ux) ** 2 + (ay - uy) ** 2 }; }
+  for (let i = 0; i < n; i++) {
+    const px = X[i], py = Y[i], bad = [], keep = [];
+    for (const t of tris) ((px - t.x) ** 2 + (py - t.y) ** 2 < t.r2 ? bad : keep).push(t);
+    const ed = new Map(); const k = (a, b) => a < b ? a + ',' + b : b + ',' + a;
+    for (const t of bad) for (const [a, b] of [[t.a, t.b], [t.b, t.c], [t.c, t.a]]) { const kk = k(a, b); if (ed.has(kk)) ed.set(kk, null); else ed.set(kk, [a, b]); }
+    tris = keep; for (const e of ed.values()) if (e) tris.push(mkT(e[0], e[1], i));
+  }
+  return tris.filter(t => t.a < n && t.b < n && t.c < n).map(t => [t.a, t.b, t.c]);
+}
+// حجم الجزء الموجب من h فوق مثلث (h خطي)
+function triVol(P, h) {
+  const poly = []; for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; if (h[i] >= 0) poly.push([P[i].x, P[i].y, h[i]]); if ((h[i] < 0) !== (h[j] < 0)) { const t = h[i] / (h[i] - h[j]); poly.push([P[i].x + (P[j].x - P[i].x) * t, P[i].y + (P[j].y - P[i].y) * t, 0]); } }
+  let v = 0; for (let i = 1; i + 1 < poly.length; i++) { const a = poly[0], b = poly[i], c = poly[i + 1]; const ar = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2; v += ar * (a[2] + b[2] + c[2]) / 3; }
+  return v;
+}
+TOOLS.vol = {
+  prompt: () => 'اضغط على حدود المنطقة، أو اختار «كل النقط»',
+  async pick(t, p) { const [sx, sy] = tapXY(p); const g = polyAt(sx, sy); if (!g) return toast('اضغط على خط شكل مقفول'); await volCalc(g.P); },
+  buttons: () => [{ t: 'كل النقط', pri: true, fn: () => volCalc(null) }],
+  draw() { }
+};
+async function volCalc(B) {
+  const zs = S.points.filter(p => p.z != null && !isNaN(+p.z));
+  const avg = zs.length ? zs.reduce((a, p) => a + +p.z, 0) / zs.length : 0;
+  const v = await form('حساب الحفر والردم', [
+    { k: 'lvl', label: 'منسوب التصميم (التسوية)', type: 'num', value: (S.set.volL ?? avg).toFixed(3) },
+    { k: 'z0', label: 'تجاهل النقط اللي منسوبها صفر', type: 'checkbox', value: true }], 'احسب');
+  if (!v) return;
+  const L = parseFloat(v.lvl); if (isNaN(L)) return; S.set.volL = L; saveSet();
+  let pts = zs.filter(p => !(v.z0 && +p.z === 0)).map(p => ({ x: p.e, y: p.n, z: +p.z }));
+  if (B) { const bb = B; pts = pts.filter(p => inPoly(bb, p.x, p.y)); }
+  if (pts.length < 3) return toast('محتاج 3 نقط على الأقل ليها منسوب');
+  if (pts.length > 6000) return toast('عدد النقط كبير قوي (أكتر من 6000)');
+  busy(true, 'جاري الحساب…'); await new Promise(r => setTimeout(r, 30));
+  const T = delaunay(pts); let cut = 0, fill = 0, area = 0;
+  for (const [a, b, c] of T) {
+    const P = [pts[a], pts[b], pts[c]];
+    if (B) { const cx = (P[0].x + P[1].x + P[2].x) / 3, cy = (P[0].y + P[1].y + P[2].y) / 3; if (!inPoly(B, cx, cy)) continue; }
+    const h = P.map(q => q.z - L); cut += triVol(P, h); fill += triVol(P, h.map(x => -x)); area += Math.abs(U.polyArea(P));
+  }
+  busy(false);
+  const z = pts.map(p => p.z);
+  showResult('الحفر والردم', [['عدد النقط', String(pts.length)], ['أعلى / أقل منسوب', `${fmt(Math.max(...z))} / ${fmt(Math.min(...z))}`], ['متوسط المنسوب', fmt(z.reduce((a, b) => a + b, 0) / z.length)], ['منسوب التصميم', fmt(L)], ['المساحة', `${fmt(area)} م²`], ['🔻 حفر', `${fmt(cut)} م³`], ['🔺 ردم', `${fmt(fill)} م³`], ['الصافي', Math.abs(cut - fill) < 0.01 ? 'متعادل' : `${fmt(Math.abs(cut - fill))} م³ ${cut > fill ? 'زيادة حفر' : 'زيادة ردم'}`]]);
+}
+
+// ================= توجيه GPS لخط =================
+TOOLS.gpsline = {
+  prompt: () => 'اضغط على الخط اللي عايز تمشي عليه بالـ GPS',
+  pick(t, p) { const [sx, sy] = tapXY(p); const g = geomAt(sx, sy); if (!g) return toast('اضغط على خط'); setTool('select'); gpsGuide({ line: g.pts, closed: !!g.closed, id: 'الخط' }); },
+  draw() { }
+};
+function lineInfo(g) {
+  const L = g.target.line, pos = { x: g.pos.e, y: g.pos.n }; const cs = closestS(L, g.target.closed, pos);
+  const A = L[cs.i], B = L[(cs.i + 1) % L.length]; const cr = (B.x - A.x) * (pos.y - A.y) - (B.y - A.y) * (pos.x - A.x);
+  return { d: cs.d, s: cs.s, side: cr > 0 ? 'يسار الخط' : 'يمين الخط', foot: { x: cs.x, y: cs.y }, tot: cumLen(L, g.target.closed).slice(-1)[0] };
+}
+
+// ================= صور النقط =================
+function pickImage() {
+  return new Promise(r => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment'); i.onchange = () => r(i.files && i.files[0]); i.click(); });
+}
+async function shrinkImage(file, max = 1280) {
+  const url = URL.createObjectURL(file);
+  try { const img = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = url; });
+    const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.72);
+  } finally { URL.revokeObjectURL(url); }
+}
+
+// ================= نسخة احتياطية لكل المشاريع =================
+async function backupAll() {
+  if (!PJ.length) return toast('مفيش مشاريع');
+  if (S.pid) await saveProject(false);
+  busy(true, 'تجهيز النسخة الاحتياطية…');
+  try {
+    const projects = [];
+    for (const m of PJ) {
+      const pr = (await ST.get('proj:' + m.id)) || {}; const dw = await ST.get('dwg:' + m.id);
+      projects.push({ meta: m, proj: pr, drawing: dw && dw.bytes ? { name: dw.name, kind: dw.kind, b64: U.b64FromBytes(toU8(dw.bytes)) } : null });
+    }
+    const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    busy(false);
+    await exportData(`masah-backup-${stamp}.masah.json`, JSON.stringify({ app: 'masah', backup: 1, date: Date.now(), projects }), 'application/json');
+    S.set.lastBackup = Date.now(); saveSet();
+  } catch (e) { busy(false); toast('فشل: ' + (e.message || e)); }
+}
+async function restoreBackup(j) {
+  busy(true, 'استرجاع المشاريع…'); let n = 0, skip = 0;
+  try {
+    for (const it of j.projects || []) {
+      const m0 = it.meta || {};
+      if (PJ.some(p => p.name === m0.name && p.created === m0.created)) { skip++; continue; }
+      const dw = it.drawing && it.drawing.b64 ? { name: it.drawing.name, kind: it.drawing.kind, bytes: U.bytesFromB64(it.drawing.b64) } : null;
+      const id = await createProject(m0.name || 'مشروع', dw);
+      await ST.put('proj:' + id, it.proj || { points: [], objs: [] });
+      const m = pjMeta(id); Object.assign(m, { pts: m0.pts || 0, objs: m0.objs || 0, thumb: m0.thumb, created: m0.created || m.created, opened: m0.opened || m.opened }); n++;
+    }
+    PJ.sort((a, b) => (b.opened || 0) - (a.opened || 0)); await savePJ();
+  } finally { busy(false); }
+  renderHome(); toast(`تم استرجاع ${n} مشروع${skip ? ` • ${skip} موجودين أصلاً` : ''}`, 4000);
+}
+
 // ================= المشاريع =================
 let PJ = [];
 const toU8 = b => b instanceof Uint8Array ? b : new Uint8Array(b);
@@ -1825,7 +2352,7 @@ async function saveProject(thumb) {
   clearTimeout(projT);
   const m = pjMeta(S.pid); if (!m) return;
   const hidden = S.D ? S.D.layers.filter(l => !l.visible).map(l => l.name) : [];
-  await ST.put('proj:' + S.pid, { points: S.points, objs: S.objs, view: { ...S.view }, hidden, crs: S.crs || null, show: { ...S.show } });
+  await ST.put('proj:' + S.pid, { points: S.points, objs: S.objs, gone: S.gone || [], view: { ...S.view }, hidden, crs: S.crs || null, show: { ...S.show } });
   m.pts = S.points.length; m.objs = S.objs.length; m.dname = S.dname || m.dname;
   if (thumb) { const t = makeThumb(); if (t) m.thumb = t; }
   await savePJ();
@@ -1840,7 +2367,7 @@ function makeThumb() {
 }
 function resetState() {
   if (S.gps) gpsStop(true);
-  S.D = null; S.dname = ''; S.points = []; S.objs = []; S.undo = []; S.redo = []; S.crs = null; S.checkPts = null;
+  S.D = null; S.dname = ''; S.points = []; S.objs = []; S.gone = []; S.undo = []; S.redo = []; S.crs = null; S.checkPts = null;
   S.show = { drawing: true, pts: true, dots: true, lines: true, dims: true, areas: true, txt: true, dtext: true };
   reindex(); hideResult(); setTool('select'); $('#fileName').textContent = '';
 }
@@ -1850,7 +2377,7 @@ async function openProject(id) {
   closeSheet(); hideHome(); resetState(); resize();
   S.pid = id; m.opened = Date.now(); savePJ();
   const pr = (await ST.get('proj:' + id)) || {};
-  S.points = pr.points || []; S.objs = pr.objs || []; S.crs = pr.crs || null; if (pr.show) Object.assign(S.show, pr.show); reindex();
+  S.points = pr.points || []; S.objs = pr.objs || []; S.gone = pr.gone || []; S.crs = pr.crs || null; if (pr.show) Object.assign(S.show, pr.show); reindex();
   $('#fileName').textContent = m.name;
   let okD = !m.dname;
   if (m.dname) {
@@ -1859,6 +2386,7 @@ async function openProject(id) {
       const cs = await ST.get('src:' + id);
       okD = await loadDrawing({ name: dw.name, bytes: toU8(dw.bytes) }, dw.kind, true, cs && cs.v === SRCV ? cs.src : null);
       if (okD && S.lastSrc) cacheSrc(id, S.lastSrc);
+      if (okD) applyGone();
       if (okD && pr.hidden && pr.hidden.length) { const h = new Set(pr.hidden); S.D.layers.forEach(l => { if (h.has(l.name)) l.visible = false; }); }
     } else toast('ملف اللوحة مش موجود في المشروع');
   }
@@ -1941,6 +2469,8 @@ $('#home').addEventListener('click', async e => {
     const d = new Date(); const v = await form('مشروع نقط جديد', [{ k: 'n', label: 'اسم المشروع', value: 'مشروع ' + d.toLocaleDateString('ar-EG') }], 'إنشاء');
     if (!v) return; const id = await createProject(v.n.trim() || 'مشروع', null); await openProject(id); ptsMenu();
   }
+  else if (a === 'backup') backupAll();
+  else if (a === 'restore') { const f = await pickFile(); if (f) loadProjectFile(f); }
   else if (a === 'open-json') { const f = await pickFile(); if (f) { if (fileKind(f) === 'json') loadProjectFile(f); else openAny(f); } }
   else if (a === 'settings') settingsSheet();
   else if (a === 'refresh') UP.checkWeb(true, toast);
@@ -2125,7 +2655,10 @@ function gpsBadge() {
   else if (!g.pos) h = `📡 ±${g.fix.acc.toFixed(0)}م • اختار نظام الإحداثيات`;
   else h = `📡 <b>±${g.fix.acc < 10 ? g.fix.acc.toFixed(1) : g.fix.acc.toFixed(0)}م</b> • ${U.esc(GEO.CRS[S.crs || S.set.crs].t.split(' (')[0])}${g.follow ? ' • متابعة' : ''}`;
   if (g.samples) h += `<br>⏺️ تسجيل نقطة… ${g.samples.length} قراءة`;
-  if (g.target && g.pos) {
+  if (g.target && g.target.line && g.pos) {
+    const li = lineInfo(g);
+    h += `<br>🛤️ <b>${li.d < 100 ? li.d.toFixed(2) : li.d.toFixed(0)}م</b> ${li.side} • المسافة من البداية ${li.s.toFixed(2)} م من ${li.tot.toFixed(2)}`;
+  } else if (g.target && g.pos) {
     const dE = g.target.x - g.pos.e, dN = g.target.y - g.pos.n, d = Math.hypot(dE, dN);
     h += `<br>🎯 <b>${U.esc(g.target.id ?? '')}</b> باقي <b>${d < 100 ? d.toFixed(2) : d.toFixed(0)}م</b> • ${fA(U.azimuth({ x: g.pos.e, y: g.pos.n }, g.target))}<br>${dN >= 0 ? 'شمال' : 'جنوب'} ${Math.abs(dN).toFixed(2)} • ${dE >= 0 ? 'شرق' : 'غرب'} ${Math.abs(dE).toFixed(2)}`;
   }
@@ -2135,7 +2668,8 @@ $('#gpsBadge').onclick = () => gpsButton();
 function drawGps() {
   const g = S.gps; if (!g || !g.pos) return;
   const [x, y] = w2s(g.pos.e, g.pos.n);
-  if (g.target) { const [tx, ty] = w2s(g.target.x, g.target.y); ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(tx, ty, 12, 0, U.PI2); ctx.stroke(); }
+  if (g.target && g.target.line) { const li = lineInfo(g); const [tx, ty] = w2s(li.foot.x, li.foot.y); strokePts(g.target.line, g.target.closed); ctx.strokeStyle = 'rgba(77,163,255,.8)'; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]); }
+  else if (g.target) { const [tx, ty] = w2s(g.target.x, g.target.y); ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(tx, ty, 12, 0, U.PI2); ctx.stroke(); }
   const ar = g.fix.acc * S.view.s;
   if (ar > 9) { ctx.fillStyle = 'rgba(77,163,255,.15)'; ctx.strokeStyle = 'rgba(77,163,255,.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, Math.min(ar, 4000), 0, U.PI2); ctx.fill(); ctx.stroke(); }
   if (g.fix.head != null && !isNaN(g.fix.head)) { const a = g.fix.head * U.RAD; ctx.fillStyle = 'rgba(77,163,255,.55)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 30, a - Math.PI / 2 - 0.45, a - Math.PI / 2 + 0.45); ctx.closePath(); ctx.fill(); }
@@ -2254,5 +2788,5 @@ async function stakeByIds(t) {
   if (t.rows.length) stakeTable(t); else stakeHead(t);
 }
 
-window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s }; // للتشخيص
+window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge }; // للتشخيص
 init();
