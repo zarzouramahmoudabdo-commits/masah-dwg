@@ -203,14 +203,32 @@ function render() {
   const V = S.view; const D = S.D;
   const adj = c => light ? (c === '#ffffff' ? '#000000' : c === '#ffff00' ? '#b59a00' : c) : (c === '#000000' ? '#ffffff' : c);
   if (D && S.show.drawing) {
-    ctx.save();
-    ctx.setTransform(V.s * DPR, 0, 0, -V.s * DPR, (W / 2 + (D.origin.x - V.cx) * V.s) * DPR, (H / 2 + (V.cy - D.origin.y) * V.s) * DPR);
-    ctx.lineWidth = 1 / V.s; ctx.lineJoin = 'round';
+    ctx.lineWidth = 1; ctx.lineJoin = 'round';
+    const vx0 = V.cx - W / 2 / V.s, vx1 = V.cx + W / 2 / V.s, vy0 = V.cy - H / 2 / V.s, vy1 = V.cy + H / 2 / V.s;
+    const minSz = 0.6 / V.s, s = V.s, hw = W / 2, hh = H / 2, cx = V.cx, cy = V.cy;
+    const M = 4000, bx0 = -M, by0 = -M, bx1 = W + M, by1 = H + M;
     for (const g of D.groups.values()) {
       if (!D.layers[g.L].visible) continue;
-      ctx.strokeStyle = adj(g.c); ctx.stroke(g.path);
+      ctx.strokeStyle = adj(g.c); ctx.beginPath();
+      for (const p of g.items) {
+        const b = p.bb; if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) continue;
+        if (b[2] - b[0] < minSz && b[3] - b[1] < minSz) continue;
+        const a = p.p, n = a.length; let px = hw + (a[0] - cx) * s, py = hh - (a[1] - cy) * s; let pen = false;
+        const seg = (x1, y1, x2, y2) => {
+          if (x1 >= bx0 && x1 <= bx1 && y1 >= by0 && y1 <= by1 && x2 >= bx0 && x2 <= bx1 && y2 >= by0 && y2 <= by1) { if (!pen) { ctx.moveTo(x1, y1); pen = true; } ctx.lineTo(x2, y2); return; }
+          // قص المقطع على حدود الشاشة (Liang–Barsky)
+          let t0 = 0, t1 = 1; const dx = x2 - x1, dy = y2 - y1;
+          for (const [pp, qq] of [[-dx, x1 - bx0], [dx, bx1 - x1], [-dy, y1 - by0], [dy, by1 - y1]]) {
+            if (pp === 0) { if (qq < 0) { pen = false; return; } continue; }
+            const r = qq / pp; if (pp < 0) { if (r > t1) { pen = false; return; } if (r > t0) t0 = r; } else { if (r < t0) { pen = false; return; } if (r < t1) t1 = r; }
+          }
+          ctx.moveTo(x1 + t0 * dx, y1 + t0 * dy); ctx.lineTo(x1 + t1 * dx, y1 + t1 * dy); pen = t1 === 1;
+        };
+        for (let k = 2; k < n; k += 2) { const x = hw + (a[k] - cx) * s, y = hh - (a[k + 1] - cy) * s; seg(px, py, x, y); px = x; py = y; }
+        if (p.closed && n > 4) seg(px, py, hw + (a[0] - cx) * s, hh - (a[1] - cy) * s);
+      }
+      ctx.stroke();
     }
-    ctx.restore();
     for (const d of D.dots) {
       if (!D.layers[d.L].visible) continue; const [x, y] = w2s(d.x, d.y);
       if (x < -5 || y < -5 || x > W + 5 || y > H + 5) continue; ctx.fillStyle = adj(d.c); ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
@@ -712,16 +730,23 @@ function zoomToPoint(p) {
 
 // ================= التفاعل باللمس والماوس =================
 const ptrs = new Map(); let G = null;
+// أي لمس بإصبعين يلغي الاختيار تماماً (حتى لو المتصفح أرسل pointercancel)
+function markMulti() { S.multiAt = Date.now(); if (G) G.multi = true; S.aim = null; S.hover = null; redraw(); }
+cv.addEventListener('touchstart', e => { if (e.touches.length > 1) markMulti(); }, { passive: true });
+cv.addEventListener('touchmove', e => { if (e.touches.length > 1) markMulti(); }, { passive: true });
+cv.addEventListener('touchend', e => { if (e.touches.length >= 1 && G && G.multi) S.multiAt = Date.now(); }, { passive: true });
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId); S.lastPtr = e.pointerType;
   ptrs.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
   if (ptrs.size === 2) {
     const [a, b] = [...ptrs.values()];
-    G = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y), m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: { ...S.view } };
+    markMulti();
+    G = { type: 'pinch', multi: true, d0: Math.hypot(a.x - b.x, a.y - b.y), m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: { ...S.view } };
     S.aim = null; S.hover = null; redraw();
   } else if (ptrs.size === 1) {
     G = { type: 'single', x0: e.offsetX, y0: e.offsetY, lx: e.offsetX, ly: e.offsetY, t0: Date.now(), moved: false, mouse: e.pointerType === 'mouse', btn: e.button };
     if (G.mouse && (e.button === 1 || e.button === 2)) G.type = 'pan';
+    if (Date.now() - (S.multiAt || 0) < 350) G.multi = true;
   } else G = { type: 'none' };
 });
 cv.addEventListener('pointermove', e => {
@@ -741,6 +766,7 @@ cv.addEventListener('pointermove', e => {
   if (G.type === 'pan' || (G.type === 'single')) {
     const mv = Math.hypot(x - G.x0, y - G.y0);
     if (mv > 8) G.moved = true;
+    if (G.multi) return;
     if (G.type === 'single' && isPick && !G.mouse) {
       if (G.moved || Date.now() - G.t0 > 250) {
         const off = S.set.aim ? 70 : 0; S.aim = { x, y: y - off, finger: [x, y] };
@@ -758,7 +784,9 @@ function endPtr(e) {
   ptrs.delete(e.pointerId);
   if (!G) return;
   if (G.type === 'pinch') { if (!ptrs.size) G = null; else G = { type: 'none' }; return; }
-  if (G.type === 'single' && e.type === 'pointerup') {
+  const blocked = G.multi || Date.now() - (S.multiAt || 0) < 350;
+  if (blocked) { S.aim = null; }
+  if (G.type === 'single' && e.type === 'pointerup' && !blocked) {
     const isPick = S.tool && S.tool.name !== 'select';
     if (S.aim && isPick) {
       const a = S.aim; S.aim = null;
@@ -766,7 +794,7 @@ function endPtr(e) {
       if (def.tap && S.tool.obj !== undefined && S.tool.obj) handleTap(a.x, a.y);
       else if (def.pick) { const p = pickAt(a.x, a.y); Promise.resolve(def.pick(S.tool, p)).then(refreshTool); }
       else handleTap(a.x, a.y);
-    } else if (!G.moved) handleTap(e.offsetX, e.offsetY);
+    } else if (!G.moved && Date.now() - G.t0 < 700) handleTap(e.offsetX, e.offsetY);
   }
   if (!ptrs.size) { G = null; if (S.lastPtr !== 'mouse') { S.hover = null; } redraw(); }
 }
@@ -872,7 +900,26 @@ async function importPoints(f) {
     const all = unionExt(S.D ? S.D.ext : null, ptsExt(S.points));
     if (!S.D) zoomTo(ptsExt(S.points)); else { const pe = ptsExt(pts); const [a, b] = w2s(pe.x0, pe.y0), [c, d] = w2s(pe.x1, pe.y1); if (Math.max(a, c) < 0 || Math.min(a, c) > W || Math.max(b, d) < 0 || Math.min(b, d) > H) zoomTo(all); }
     toast(`تم استيراد ${pts.length} نقطة` + (upd2 ? ` (تحديث ${upd2} موجودة)` : ''));
+    if (S.D && farFromDrawing(pts)) setTimeout(() => alignHelp(pts), 400);
   };
+}
+
+function farFromDrawing(pts) {
+  const e = S.D.ext, pe = ptsExt(pts); if (!e || !pe) return false;
+  const w = Math.max(e.x1 - e.x0, e.y1 - e.y0, 1);
+  const cx = (pe.x0 + pe.x1) / 2, cy = (pe.y0 + pe.y1) / 2;
+  return cx < e.x0 - w || cx > e.x1 + w || cy < e.y0 - w || cy > e.y1 + w;
+}
+async function alignHelp(pts) {
+  const m = await menu('النقط بعيدة عن اللوحة', [
+    { ic: '🔀', t: 'عكس E و N للنقط', sub: 'لو الملف مكتوب بترتيب مختلف', v: 'swap' },
+    { ic: '🎯', t: 'تطبيق النقط على اللوحة بنقطتين', sub: 'لو الرفع بإحداثيات محلية (افتراضية)', v: 'helm' },
+    { ic: '⤢', t: 'عرض الكل', sub: 'اللوحة والنقط مع بعض', v: 'all' }
+  ]);
+  if (!m) return;
+  if (m.v === 'swap') { snapshot(); const ids = new Set(pts.map(p => String(p.id))); for (const p of S.points) if (ids.has(String(p.id))) [p.e, p.n] = [p.n, p.e]; changed(); zoomExtents(); if (farFromDrawing(S.points.filter(p => ids.has(String(p.id))))) toast('لسه بعيدة — جرّب التطبيق بنقطتين'); else toast('تمام، النقط اتطابقت على اللوحة'); }
+  else if (m.v === 'helm') transformDialog('helmert');
+  else { zoomTo(unionExt(S.D.fullExt, ptsExt(S.points))); }
 }
 
 // ================= الجدول والطبقات =================
@@ -988,8 +1035,8 @@ async function checkDialog(mode) {
 }
 
 // ================= التحويل =================
-async function transformDialog() {
-  const m = await menu('تحويل النقط', [
+async function transformDialog(direct) {
+  const m = direct ? { v: direct } : await menu('تحويل النقط', [
     { ic: '↔️', t: 'إزاحة كل النقط', sub: 'ΔE ، ΔN ، ΔZ', v: 'shift' },
     { ic: '🎯', t: 'تحويل بنقطتين (تطبيق على اللوحة)', sub: 'إزاحة + دوران (+ مقياس اختياري)', v: 'helmert' },
     { ic: '🔀', t: 'تبديل E و N لكل النقط', sub: 'لو الإحداثيات اتعكست', v: 'swap' },

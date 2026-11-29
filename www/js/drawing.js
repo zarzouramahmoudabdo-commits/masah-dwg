@@ -207,25 +207,55 @@ export function buildDrawing(src) {
   }
   for (const e of src.entities || []) emit(e, I, 0, null, null);
 
-  // الامتداد (مع تجاهل النقاط الشاذة)
-  const xs = [], ys = [];
-  const step = Math.max(1, Math.floor(D.verts / 50000));
-  let cnt = 0;
-  for (const p of D.polys) for (let k = 0; k < p.p.length; k += 2) { if (cnt++ % step === 0) { xs.push(p.p[k]); ys.push(p.p[k + 1]); } }
+  // الامتداد: نختار التجمع الرئيسي للرسم ونتجاهل العناصر البعيدة الشاذة
+  let xs = [], ys = [];
+  // عينة لكل عنصر (مش لكل رأس) عشان الدوائر الكثيفة ما تغلبش على الرسم
+  const pstep = Math.max(1, Math.floor(D.polys.length / 40000));
+  for (let j = 0; j < D.polys.length; j += pstep) {
+    const a = D.polys[j].p, n = a.length;
+    xs.push(a[0]); ys.push(a[1]); xs.push(a[n - 2]); ys.push(a[n - 1]);
+    if (n > 8) { const m = (n / 4 | 0) * 2; xs.push(a[m]); ys.push(a[m + 1]); }
+  }
   for (const t of D.texts) { xs.push(t.x); ys.push(t.y); }
   for (const d of D.dots) { xs.push(d.x); ys.push(d.y); }
   if (xs.length) {
-    xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
-    const q = xs.length > 200 ? 0.003 : 0;
-    const lo = Math.floor(xs.length * q), hi = Math.ceil(xs.length * (1 - q)) - 1;
-    D.ext = { x0: xs[lo], x1: xs[hi], y0: ys[lo], y1: ys[hi] };
-    D.fullExt = { x0: xs[0], x1: xs[xs.length - 1], y0: ys[0], y1: ys[ys.length - 1] };
+    const full = bboxOf(xs, ys);
+    D.fullExt = full;
+    let idx = xs.map((_, i) => i);
+    for (let it = 0; it < 8 && idx.length > 20; it++) {
+      const bb = bboxOf(idx.map(i => xs[i]), idx.map(i => ys[i]));
+      const G = 24, w = (bb.x1 - bb.x0) || 1, h = (bb.y1 - bb.y0) || 1;
+      const cell = i => { const cx = Math.min(G - 1, Math.floor((xs[i] - bb.x0) / w * G)), cy = Math.min(G - 1, Math.floor((ys[i] - bb.y0) / h * G)); return cy * G + cx; };
+      const cnts = new Map(); for (const i of idx) { const c = cell(i); cnts.set(c, (cnts.get(c) || 0) + 1); }
+      // أكبر مجموعة خلايا متصلة
+      const seen = new Set(); let best = null, bestN = 0;
+      for (const c0 of cnts.keys()) {
+        if (seen.has(c0)) continue; const comp = new Set([c0]); const st = [c0]; seen.add(c0); let n = 0;
+        while (st.length) { const c = st.pop(); n += cnts.get(c); const cx = c % G, cy = (c / G) | 0;
+          for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= G || ny >= G) continue; const k = ny * G + nx; if (cnts.has(k) && !seen.has(k)) { seen.add(k); comp.add(k); st.push(k); } } }
+        if (n > bestN) { bestN = n; best = comp; }
+      }
+      if (best.size === cnts.size) break; // كله متصل
+      // نحذف فقط العناصر البعيدة فعلاً عن التجمع الرئيسي
+      const core = idx.filter(i => best.has(cell(i)));
+      const cb = bboxOf(core.map(i => xs[i]), core.map(i => ys[i]));
+      const m = Math.max(cb.x1 - cb.x0, cb.y1 - cb.y0, w / G) * 1.5;
+      const keep = idx.filter(i => xs[i] >= cb.x0 - m && xs[i] <= cb.x1 + m && ys[i] >= cb.y0 - m && ys[i] <= cb.y1 + m);
+      if (keep.length === idx.length || keep.length < idx.length * 0.75) break;
+      idx = keep;
+    }
+    let ix = idx.map(i => xs[i]).sort((a, b) => a - b), iy = idx.map(i => ys[i]).sort((a, b) => a - b);
+    const q = ix.length > 300 ? 0.005 : 0; const lo = Math.floor(ix.length * q), hi = Math.max(lo, Math.ceil(ix.length * (1 - q)) - 1);
+    D.ext = { x0: ix[lo], x1: ix[hi], y0: iy[lo], y1: iy[hi] };
     D.origin = { x: (D.ext.x0 + D.ext.x1) / 2, y: (D.ext.y0 + D.ext.y1) / 2 };
   }
+  for (const p of D.polys) { const a = p.p; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let k = 0; k < a.length; k += 2) { const x = a[k], y = a[k + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } p.bb = [x0, y0, x1, y1]; }
   buildPaths(D);
   buildIndex(D);
   return D;
 }
+
+function bboxOf(xs, ys) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < xs.length; i++) { const x = xs[i], y = ys[i]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return { x0, y0, x1, y1 }; }
 
 export function buildPaths(D) {
   D.groups = new Map();
@@ -233,10 +263,8 @@ export function buildPaths(D) {
   for (const p of D.polys) {
     const key = p.L + '|' + p.c;
     let g = D.groups.get(key);
-    if (!g) { g = { L: p.L, c: p.c, path: new Path2D() }; D.groups.set(key, g); }
-    const a = p.p; g.path.moveTo(a[0] - ox, a[1] - oy);
-    for (let k = 2; k < a.length; k += 2) g.path.lineTo(a[k] - ox, a[k + 1] - oy);
-    if (p.closed) g.path.closePath();
+    if (!g) { g = { L: p.L, c: p.c, items: [] }; D.groups.set(key, g); }
+    g.items.push(p);
   }
 }
 

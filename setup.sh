@@ -25,9 +25,9 @@ fi
 if [ ! -f ~/masah-release.p12 ]; then
   command -v openssl >/dev/null || pkg install -y openssl-tool
   PASS=$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)
-  openssl req -x509 -newkey rsa:2048 -days 10000 -nodes -subj "/CN=Masah DWG/O=Mahmoud A Zarzoura" -keyout /tmp/mk.pem -out /tmp/mc.pem 2>/dev/null
-  openssl pkcs12 -export -in /tmp/mc.pem -inkey /tmp/mk.pem -name masah -out ~/masah-release.p12 -passout pass:$PASS
-  rm -f /tmp/mk.pem /tmp/mc.pem
+  openssl req -x509 -newkey rsa:2048 -days 10000 -nodes -subj "/CN=Masah DWG/O=Mahmoud A Zarzoura" -keyout $PREFIX/tmp/mk.pem -out $PREFIX/tmp/mc.pem 2>/dev/null
+  openssl pkcs12 -export -in $PREFIX/tmp/mc.pem -inkey $PREFIX/tmp/mk.pem -name masah -out ~/masah-release.p12 -passout pass:$PASS
+  rm -f $PREFIX/tmp/mk.pem $PREFIX/tmp/mc.pem
   echo "$PASS" > ~/masah-key-pass.txt
   echo "✓ اتعمل مفتاح التوقيع: ~/masah-release.p12 (احتفظ بنسخة منه ومن ~/masah-key-pass.txt)"
 fi
