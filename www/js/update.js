@@ -8,7 +8,8 @@ export async function remoteVersion() {
   return (await r.json()).v;
 }
 export async function applyUpdate() {
-  try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch { }
+  // نمسح ملفات التطبيق بس ونسيب محرك DWG متخزن (كبير)
+  try { for (const k of await caches.keys()) { const c = await caches.open(k); for (const r of await c.keys()) if (!/\/vendor\/|jsdelivr/.test(r.url)) await c.delete(r); } } catch { }
   try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch { }
   location.reload();
 }

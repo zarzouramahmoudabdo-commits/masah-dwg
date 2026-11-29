@@ -14,6 +14,8 @@ shutil.copy('tools/SurveyFilesPlugin.java', f'{jdir}/SurveyFilesPlugin.java')
 wr(f'{jdir}/MainActivity.java', '''package com.mzarzoura.masah;
 
 import android.os.Bundle;
+import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -21,13 +23,24 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(SurveyFilesPlugin.class);
         super.onCreate(savedInstanceState);
+        // زرار الرجوع: التطبيق يقفل النافذة المفتوحة أو يرجع للمشاريع، وإلا يخرج
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+                if (wv == null) { moveTaskToBack(true); return; }
+                wv.evaluateJavascript("(window.__masahBack&&window.__masahBack())?'1':'0'", v -> {
+                    if (!"\\"1\\"".equals(v)) moveTaskToBack(true);
+                });
+            }
+        });
     }
 }
 ''')
 
 # 2) Manifest
 mp = f'{A}/AndroidManifest.xml'; m = rd(mp)
-for perm in ['android.permission.REQUEST_INSTALL_PACKAGES', 'android.permission.INTERNET']:
+for perm in ['android.permission.REQUEST_INSTALL_PACKAGES', 'android.permission.INTERNET', 'android.permission.ACCESS_FINE_LOCATION', 'android.permission.ACCESS_COARSE_LOCATION']:
     if perm not in m:
         m = m.replace('</manifest>', f'    <uses-permission android:name="{perm}" />\n</manifest>')
 MIMES = ['image/vnd.dwg', 'image/x-dwg', 'application/acad', 'application/x-acad', 'application/autocad_dwg',

@@ -18,7 +18,25 @@
   <div class="sp-credit">تم عمل التطبيق بواسطة Mahmoud A Zarzoura</div>
 </div>
 
+<section id="home" hidden>
+  <div class="hm-top">
+    <div class="hm-logo"><svg viewBox="0 0 64 64" width="40" height="40"><rect x="2" y="2" width="60" height="60" rx="14" fill="#1d6f63"/><path d="M32 12v40M12 32h40" stroke="#fff" stroke-width="3"/><circle cx="32" cy="32" r="9" fill="none" stroke="#ffd166" stroke-width="3"/><path d="M14 50 32 18 50 50Z" fill="none" stroke="#9fe7d9" stroke-width="2.5"/></svg><div><b>مساح DWG</b><small id="hmVer"></small></div></div>
+    <div class="grow"></div>
+    <button class="tb" data-home="refresh" title="تحديث">🔄</button>
+    <button class="tb" data-home="settings" title="إعدادات">⚙️<i id="apkDot2" class="dot" hidden></i></button>
+  </div>
+  <div class="hm-new">
+    <button class="hm-big pri" data-home="new-dwg"><b>📂</b><span>فتح لوحة<small>DWG / DXF</small></span></button>
+    <button class="hm-big" data-home="new-pts"><b>📍</b><span>مشروع نقط<small>SDR / CSV / يدوي</small></span></button>
+    <button class="hm-big" data-home="open-json"><b>🗂️</b><span>استيراد مشروع<small>ملف .masah.json</small></span></button>
+  </div>
+  <div class="hm-head"><b>المشاريع</b><span id="hmCount" class="muted"></span><div class="grow"></div><input id="hmQ" placeholder="بحث…" hidden></div>
+  <div id="hmList"></div>
+  <div class="hm-foot"><span id="hmStore"></span><br>تم عمل التطبيق بواسطة Mahmoud A Zarzoura</div>
+</section>
+
 <header id="top">
+  <button class="tb" data-act="home" title="المشاريع">🏠<span>المشاريع</span></button>
   <button class="tb" data-act="menu-open" title="فتح">📂<span>فتح</span></button>
   <button class="tb" data-act="import-pts" title="نقط">📍<span>نقط</span></button>
   <button class="tb" data-act="table" title="جدول">📋<span>الجدول</span></button>
@@ -34,6 +52,7 @@
   <div id="coords" dir="ltr">E —  N —</div>
   <div id="fileName"></div>
   <div id="snapBadge" dir="ltr"></div>
+  <div id="gpsBadge" hidden></div>
   <div id="zoomBtns">
     <button data-act="zoom-in">＋</button>
     <button data-act="zoom-out">－</button>
@@ -49,6 +68,7 @@
 </main>
 
 <div id="prompt" hidden>
+  <div id="quick"><button data-act="undo" title="تراجع">↶</button><button data-act="redo" title="إعادة">↷</button></div>
   <div id="promptTxt"></div>
   <div id="promptBtns"></div>
 </div>
@@ -58,30 +78,8 @@
   <button class="btn pri" id="cmdGo">تنفيذ</button>
 </div>
 
-<nav id="tools">
-  <button class="tool" data-tool="select"><b>👆</b>تحديد</button>
-  <button class="tool" data-tool="dist"><b>📏</b>مسافة</button>
-  <button class="tool" data-tool="dim"><b>↔️</b>بُعد</button>
-  <button class="tool" data-tool="line"><b>〰️</b>توصيل</button>
-  <button class="tool" data-tool="area"><b>⬠</b>مساحة</button>
-  <button class="tool" data-tool="angle"><b>∠</b>زاوية</button>
-  <button class="tool" data-tool="id"><b>⌖</b>إحداثي</button>
-  <button class="tool" data-tool="addpt"><b>➕</b>نقطة</button>
-  <button class="tool" data-tool="move"><b>✥</b>تحريك</button>
-  <button class="tool" data-tool="perp"><b>⊥</b>إزاحة</button>
-  <button class="tool" data-tool="polar"><b>🧭</b>قطبي</button>
-  <button class="tool" data-tool="inter"><b>✕</b>تقاطع</button>
-  <button class="tool" data-tool="divide"><b>⋯</b>تقسيم</button>
-  <button class="tool" data-tool="text"><b>🅰</b>نص</button>
-  <button class="tool" data-tool="erase"><b>🗑️</b>مسح</button>
-  <button class="tool" data-act="check"><b>✅</b>مراجعة</button>
-  <button class="tool" data-act="transform"><b>🔁</b>تحويل</button>
-  <button class="tool" data-act="find"><b>🔍</b>بحث</button>
-  <button class="tool" data-act="undo"><b>↶</b>تراجع</button>
-  <button class="tool" data-act="redo"><b>↷</b>إعادة</button>
-  <button class="tool" data-act="snap"><b>🧲</b>التقاط</button>
-  <button class="tool" data-act="cmd"><b>⌨️</b>أوامر</button>
-</nav>
+<div id="panel" hidden></div>
+<nav id="cats"></nav>
 
 <div id="sheetWrap" hidden><div id="sheet"></div></div>
 <div id="toast"></div>

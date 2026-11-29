@@ -1,26 +1,32 @@
 // مساح DWG — التطبيق الرئيسي
 import * as U from './util.js';
 import { parseDXF } from './dxf.js';
-import { parseDWG } from './dwg.js';
+import { parseDWG, warmup } from './dwg.js';
 import { buildDrawing, snapQuery, pickPoly, segsNear } from './drawing.js';
 import * as PT from './points.js';
 import * as N from './native.js';
 import * as ST from './store.js';
 import * as UP from './update.js';
+import * as GEO from './geo.js';
 
 const $ = s => document.querySelector(s);
 const cv = $('#cv'); const ctx = cv.getContext('2d');
 const DEF = {
   dec: 3, ang: 'dms', csv: 'PNEZD', showIds: true, showZ: false, showCode: false, ptSize: 5, light: false,
   aim: true, snapOn: true, snapModes: ['pnt', 'end', 'mid', 'cen', 'int', 'node', 'ins', 'quad', 'near'],
-  feddan: true, labelPx: 12, prefix: '', nextId: 1
+  feddan: true, labelPx: 12, prefix: '', nextId: 1,
+  ptShape: 'crossCircle', ptColor: '', lblColor: '', codeColors: false,
+  dotShape: 'dot', dotSize: 6, dotColor: '', dotUnit: 'px', crs: 'auto', awake: false
 };
 function loadSet() { try { return JSON.parse(localStorage.getItem('masah_set') || '{}'); } catch { return {}; } }
 const S = {
   D: null, dname: '', points: [], objs: [], view: { cx: 0, cy: 0, s: 1 }, tool: null,
   set: { ...DEF, ...loadSet() }, show: { drawing: true, pts: true, lines: true, dims: true, areas: true, txt: true, dtext: true },
-  undo: [], redo: [], hover: null, aim: null, flash: null, ptMap: new Map(), measure: null
+  undo: [], redo: [], hover: null, aim: null, flash: null, ptMap: new Map(), measure: null,
+  pid: null, crs: null, gps: null
 };
+if (S.set.ptSize < 5 && !localStorage.getItem('masah_v2')) { S.set.ptSize = 6; }
+try { localStorage.setItem('masah_v2', '1'); } catch { }
 const saveSet = () => { try { localStorage.setItem('masah_set', JSON.stringify(S.set)); } catch { } };
 let W = 0, H = 0, DPR = 1, dirty = false;
 const fmt = v => U.fmtN(v, S.set.dec);
@@ -127,7 +133,13 @@ function ptsExt(pts) {
   return { x0, y0, x1, y1 };
 }
 function unionExt(a, b) { if (!a) return b; if (!b) return a; return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }; }
-function zoomExtents() { zoomTo(unionExt(S.D && S.show.drawing ? S.D.ext : null, ptsExt(S.points))); }
+let zeT = 0;
+function zoomExtents() {
+  if (S.D && S.show.drawing && S.points.length && farFromDrawing(S.points) && Date.now() - zeT > 5000) {
+    zeT = Date.now(); zoomTo(S.D.ext); toast('النقط بعيدة عن اللوحة — اضغط ⤢ تاني تشوف الكل', 3500); return;
+  }
+  zeT = 0; zoomTo(unionExt(S.D && S.show.drawing ? S.D.ext : null, ptsExt(S.points)));
+}
 function zoomAt(sx, sy, f) {
   const [wx, wy] = s2w(sx, sy); S.view.s *= f;
   S.view.cx = wx - (sx - W / 2) / S.view.s; S.view.cy = wy + (sy - H / 2) / S.view.s; redraw();
@@ -163,10 +175,9 @@ function snapshot() {
 function restore(js) { const o = JSON.parse(js); S.points = o.p; S.objs = o.o; reindex(); changed(false); }
 function undo() { if (!S.undo.length) return toast('لا يوجد ما يمكن التراجع عنه'); S.redo.push(JSON.stringify({ p: S.points, o: S.objs })); restore(S.undo.pop()); toast('تم التراجع'); }
 function redoF() { if (!S.redo.length) return toast('لا يوجد'); S.undo.push(JSON.stringify({ p: S.points, o: S.objs })); restore(S.redo.pop()); toast('تمت الإعادة'); }
-let saveT;
 function changed(snap = true) {
   updateEmpty(); redraw();
-  clearTimeout(saveT); saveT = setTimeout(() => ST.put('project', { points: S.points, objs: S.objs }), 500);
+  saveProjectSoon();
 }
 function updateEmpty() { $('#empty').style.display = (S.D || S.points.length || S.objs.length) ? 'none' : 'flex'; }
 
@@ -185,7 +196,7 @@ function pickAt(sx, sy) {
   }
   if (S.set.snapOn) {
     if (modes.has('end')) for (const o of S.objs) {
-      const refs = o.t === 'dim' ? [o.a, o.b] : o.t === 'text' ? [] : o.v;
+      const refs = o.v ? o.v : [o.a, o.b, o.t === 'circle' ? o.c : null].filter(r => r && (r.p != null || r.x != null));
       for (const rf of refs) { const q = res(rf); const d = Math.hypot(q.x - wx, q.y - wy); if (d < r && (!best || d < best.d)) best = { ...q, k: 'end', d }; }
     }
     if (best) return best;
@@ -229,17 +240,43 @@ function render() {
       }
       ctx.stroke();
     }
-    for (const d of D.dots) {
-      if (!D.layers[d.L].visible) continue; const [x, y] = w2s(d.x, d.y);
-      if (x < -5 || y < -5 || x > W + 5 || y > H + 5) continue; ctx.fillStyle = adj(d.c); ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+    if (S.show.dots !== false && D.dots.length) {
+      const st = S.set; let r = st.dotUnit === 'm' ? st.dotSize / 2 * V.s : st.dotSize / 2;
+      r = Math.max(1.2, Math.min(r, 250)); const fixed = st.dotColor;
+      for (const d of D.dots) {
+        if (!D.layers[d.L].visible) continue; const [x, y] = w2s(d.x, d.y);
+        if (x < -r || y < -r || x > W + r || y > H + r) continue;
+        drawMark(st.dotShape, x, y, r, fixed || adj(d.c), 1.3);
+      }
     }
     if (S.show.dtext) drawTexts(D, adj);
   }
   drawObjs(adj);
   if (S.show.pts) drawPoints();
   drawTool();
+  drawGps();
   drawSnap();
 }
+
+// أشكال علامات النقط
+const SHAPES = [['dot', '●'], ['square', '■'], ['sqo', '□'], ['circle', '○'], ['dotCircle', '◉'], ['tri', '△'], ['x', '✕'], ['cross', '+'], ['crossCircle', '⊕']];
+function drawMark(shape, x, y, r, color, lw = 1.5, g = ctx) {
+  g.strokeStyle = color; g.fillStyle = color; g.lineWidth = lw; g.beginPath();
+  switch (shape) {
+    case 'dot': g.arc(x, y, r * 0.55, 0, U.PI2); g.fill(); return;
+    case 'square': g.fillRect(x - r * 0.55, y - r * 0.55, r * 1.1, r * 1.1); return;
+    case 'sqo': g.rect(x - r * 0.7, y - r * 0.7, r * 1.4, r * 1.4); break;
+    case 'circle': g.arc(x, y, r * 0.75, 0, U.PI2); break;
+    case 'dotCircle': g.arc(x, y, r * 0.8, 0, U.PI2); g.stroke(); g.beginPath(); g.arc(x, y, Math.max(1.2, r * 0.28), 0, U.PI2); g.fill(); return;
+    case 'tri': g.moveTo(x, y - r); g.lineTo(x + r * 0.87, y + r * 0.5); g.lineTo(x - r * 0.87, y + r * 0.5); g.closePath(); break;
+    case 'x': { const k = r * 0.75; g.moveTo(x - k, y - k); g.lineTo(x + k, y + k); g.moveTo(x + k, y - k); g.lineTo(x - k, y + k); break; }
+    case 'cross': g.moveTo(x - r, y); g.lineTo(x + r, y); g.moveTo(x, y - r); g.lineTo(x, y + r); break;
+    default: g.moveTo(x - r, y); g.lineTo(x + r, y); g.moveTo(x, y - r); g.lineTo(x, y + r); g.moveTo(x + r * 0.55, y); g.arc(x, y, r * 0.55, 0, U.PI2);
+  }
+  g.stroke();
+}
+const CODE_PAL = ['#ff5a5f', '#ffd166', '#5ad17a', '#7fd1ff', '#c38bff', '#ff9f1c', '#2ec4b6', '#f15bb5', '#a3e635', '#60a5fa'];
+function codeColor(c) { let h = 0; for (const ch of String(c)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return CODE_PAL[h % CODE_PAL.length]; }
 
 function drawTexts(D, adj) {
   const s = S.view.s; ctx.textBaseline = 'alphabetic';
@@ -271,12 +308,12 @@ function drawPoints() {
     const [x, y] = w2s(p.e, p.n);
     if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
     const sel = S.flash && S.flash === p.id;
-    ctx.strokeStyle = sel ? '#ff4d6d' : (p.src === 'check' ? '#ff9f1c' : (light ? '#d00000' : '#ff5a5f')); ctx.lineWidth = sel ? 2.5 : 1.5;
-    ctx.beginPath(); ctx.moveTo(x - sz, y); ctx.lineTo(x + sz, y); ctx.moveTo(x, y - sz); ctx.lineTo(x, y + sz); ctx.stroke();
-    ctx.beginPath(); ctx.arc(x, y, sz * 0.55, 0, U.PI2); ctx.stroke();
+    const col = sel ? '#ff4d6d' : p.src === 'check' ? '#ff9f1c' : (S.set.codeColors && p.code) ? codeColor(p.code) : (S.set.ptColor || (light ? '#d00000' : '#ff5a5f'));
+    drawMark(S.set.ptShape, x, y, sel ? sz * 1.4 : sz, col, sel ? 2.5 : 1.5);
     if (many) continue;
     let ly = y - lp * 0.6;
-    ctx.fillStyle = light ? '#003a8c' : '#7fd1ff';
+    ctx.font = `${lp}px sans-serif`; ctx.textBaseline = 'middle'; ctx.direction = 'ltr';
+    ctx.fillStyle = S.set.lblColor || (light ? '#003a8c' : '#7fd1ff');
     if (S.set.showIds) { ctx.fillText(p.id, x + sz + 3, ly); ly += lp * 1.15; }
     ctx.fillStyle = light ? '#1b6e20' : '#9be564';
     if (S.set.showZ) { ctx.fillText((+p.z || 0).toFixed(S.set.dec > 2 ? 2 : S.set.dec), x + sz + 3, ly); ly += lp * 1.15; }
@@ -291,52 +328,81 @@ function strokePts(pts, closed) {
   if (closed) ctx.closePath();
 }
 function drawObjs(adj) {
-  const light = S.set.light;
-  for (let i = 0; i < S.objs.length; i++) {
-    const o = S.objs[i]; const sel = S.selObj === i;
-    if (o.t === 'area' && S.show.areas) {
-      const P = o.v.map(res); strokePts(P, true);
-      ctx.fillStyle = light ? 'rgba(0,140,120,.12)' : 'rgba(47,179,154,.16)'; ctx.fill();
-      ctx.strokeStyle = sel ? '#ff4d6d' : '#2fb39a'; ctx.lineWidth = sel ? 2.5 : 1.6; ctx.stroke();
-      const c = U.centroid(P); const [x, y] = w2s(c.x, c.y); const a = Math.abs(U.polyArea(P));
-      ctx.font = `bold ${S.set.labelPx + 1}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'rtl';
-      ctx.fillStyle = light ? '#005f50' : '#bff5ea';
-      ctx.fillText(`${fmt(a)} م²`, x, y);
-      if (S.set.feddan) { ctx.font = `${S.set.labelPx}px sans-serif`; ctx.fillText(U.areaUnits(a), x, y + S.set.labelPx + 3); }
-      ctx.textAlign = 'start'; ctx.direction = 'ltr';
-    } else if (o.t === 'line' && S.show.lines) {
-      const P = o.v.map(res); strokePts(P, o.closed);
-      ctx.strokeStyle = sel ? '#ff4d6d' : (light ? '#c77700' : '#ffd166'); ctx.lineWidth = sel ? 2.6 : 1.8; ctx.stroke();
-    } else if (o.t === 'dim' && S.show.dims) {
-      drawDim(res(o.a), res(o.b), o.off || 0, sel ? '#ff4d6d' : (light ? '#0057b8' : '#8ecbff'));
-    } else if (o.t === 'text' && S.show.txt) {
-      const [x, y] = w2s(o.x, o.y); const hp = Math.max(6, o.h * S.view.s);
-      if (hp > 2000) continue;
-      ctx.save(); ctx.translate(x, y); ctx.rotate(-(o.rot || 0)); ctx.font = `${hp}px sans-serif`; ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = sel ? '#ff4d6d' : (light ? '#222' : '#ffffff'); ctx.direction = 'rtl'; ctx.textAlign = 'right';
-      ctx.fillText(o.s, 0, 0); ctx.restore(); ctx.textAlign = 'start';
-    }
+  for (let i = 0; i < S.objs.length; i++) drawObj(S.objs[i], S.selObj === i ? '#ff4d6d' : null);
+}
+// color: لون إجباري (تحديد/معاينة) أو null للون الافتراضي
+function drawObj(o, color) {
+  const light = S.set.light, lineC = color || (light ? '#c77700' : '#ffd166'), dimC = color || (light ? '#0057b8' : '#8ecbff'), lw = color ? 2.4 : 1.8;
+  if (o.t === 'area' && S.show.areas) {
+    const P = o.v.map(res); strokePts(P, true);
+    ctx.fillStyle = light ? 'rgba(0,140,120,.12)' : 'rgba(47,179,154,.16)'; ctx.fill();
+    ctx.strokeStyle = color || '#2fb39a'; ctx.lineWidth = color ? 2.5 : 1.6; ctx.stroke();
+    const c = U.centroid(P); const [x, y] = w2s(c.x, c.y); const a = Math.abs(U.polyArea(P));
+    ctx.font = `bold ${S.set.labelPx + 1}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'rtl';
+    ctx.fillStyle = light ? '#005f50' : '#bff5ea';
+    ctx.fillText(`${fmt(a)} م²`, x, y);
+    if (S.set.feddan) { ctx.font = `${S.set.labelPx}px sans-serif`; ctx.fillText(U.areaUnits(a), x, y + S.set.labelPx + 3); }
+    ctx.textAlign = 'start'; ctx.direction = 'ltr';
+  } else if (o.t === 'line' && S.show.lines) {
+    const P = o.v.map(res); strokePts(P, o.closed); ctx.strokeStyle = lineC; ctx.lineWidth = lw; ctx.stroke();
+  } else if (o.t === 'circle' && S.show.lines) {
+    const c = res(o.c); const [x, y] = w2s(c.x, c.y); ctx.beginPath(); ctx.arc(x, y, Math.max(0.5, o.r * S.view.s), 0, U.PI2); ctx.strokeStyle = lineC; ctx.lineWidth = lw; ctx.stroke();
+  } else if (o.t === 'arc' && S.show.lines) {
+    const g = objGeom(o); strokePts(g.pts, false); ctx.strokeStyle = lineC; ctx.lineWidth = lw; ctx.stroke();
+  } else if (o.t === 'dim' && S.show.dims) {
+    drawDim(res(o.a), res(o.b), o.off || 0, dimC);
+  } else if (o.t === 'ldim' && S.show.dims) {
+    const a = res(o.a), b = res(o.b), c = o.c;
+    if (o.dir === 'h') drawDimRaw(a, b, { x: a.x, y: c.y }, { x: b.x, y: c.y }, fmt(Math.abs(b.x - a.x)), dimC);
+    else drawDimRaw(a, b, { x: c.x, y: a.y }, { x: c.x, y: b.y }, fmt(Math.abs(b.y - a.y)), dimC);
+  } else if (o.t === 'adim' && S.show.dims) {
+    drawADim(o.v.map(res), dimC);
+  } else if (o.t === 'rdim' && S.show.dims) {
+    const c = o.c, e = { x: c.x + o.r * Math.cos(o.ang), y: c.y + o.r * Math.sin(o.ang) };
+    const s0 = o.dia ? { x: c.x - o.r * Math.cos(o.ang), y: c.y - o.r * Math.sin(o.ang) } : c;
+    drawDimRaw(s0, e, s0, e, (o.dia ? '⌀ ' : 'R ') + fmt(o.dia ? o.r * 2 : o.r), dimC, !o.dia);
+  } else if (o.t === 'text' && S.show.txt) {
+    const [x, y] = w2s(o.x, o.y); const hp = Math.max(6, o.h * S.view.s);
+    if (hp > 2000) return;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-(o.rot || 0)); ctx.font = `${hp}px sans-serif`; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = color || (light ? '#222' : '#ffffff'); ctx.direction = 'rtl'; ctx.textAlign = 'right';
+    ctx.fillText(o.s, 0, 0); ctx.restore(); ctx.textAlign = 'start';
   }
+}
+function drawADim(V, color) {
+  const [p1, o, p2] = V.map(q => w2s(q.x, q.y));
+  const a1 = Math.atan2(p1[1] - o[1], p1[0] - o[0]); let d = Math.atan2(p2[1] - o[1], p2[0] - o[0]) - a1;
+  while (d > Math.PI) d -= U.PI2; while (d <= -Math.PI) d += U.PI2;
+  const r = Math.max(18, Math.min(70, 0.45 * Math.min(Math.hypot(p1[0] - o[0], p1[1] - o[1]), Math.hypot(p2[0] - o[0], p2[1] - o[1]))));
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(p1[0], p1[1]); ctx.moveTo(o[0], o[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
+  ctx.beginPath(); ctx.arc(o[0], o[1], r, a1, a1 + d, d < 0); ctx.stroke();
+  const am = a1 + d / 2, w = V;
+  const cw = U.normAng(U.azimuth(w[1], w[2]) - U.azimuth(w[1], w[0])); const inner = cw > Math.PI ? U.PI2 - cw : cw;
+  ctx.font = `bold ${S.set.labelPx}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'ltr';
+  ctx.fillText(fA(inner), o[0] + (r + 22) * Math.cos(am), o[1] + (r + 12) * Math.sin(am)); ctx.textAlign = 'start';
 }
 function drawDim(a, b, off, color) {
   const L = U.dist2(a, b); if (L < 1e-9) return;
-  const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L; const nx = -uy, ny = ux;
-  const A = { x: a.x + nx * off, y: a.y + ny * off }, B = { x: b.x + nx * off, y: b.y + ny * off };
+  const nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
+  drawDimRaw(a, b, { x: a.x + nx * off, y: a.y + ny * off }, { x: b.x + nx * off, y: b.y + ny * off }, fmt(L), color);
+}
+// a,b: نقط القياس • A,B: طرفي خط البعد • oneArrow: سهم عند B بس (نصف قطر)
+function drawDimRaw(a, b, A, B, txt, color, oneArrow) {
   const [ax, ay] = w2s(a.x, a.y), [bx, by] = w2s(b.x, b.y), [Ax, Ay] = w2s(A.x, A.y), [Bx, By] = w2s(B.x, B.y);
-  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.2;
-  const ext = 4; const sg = Math.sign(off) || 1; const ex = -ny * 0 + nx * sg, ey = ny * sg;
-  ctx.beginPath();
-  if (Math.abs(off) * S.view.s > 2) { ctx.moveTo(ax, ay); ctx.lineTo(Ax + ex * ext, Ay - ey * ext); ctx.moveTo(bx, by); ctx.lineTo(Bx + ex * ext, By - ey * ext); }
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.2; ctx.beginPath();
+  for (const [px, py, qx, qy] of [[ax, ay, Ax, Ay], [bx, by, Bx, By]]) {
+    const l = Math.hypot(qx - px, qy - py); if (l > 2) { ctx.moveTo(px, py); ctx.lineTo(qx + (qx - px) / l * 5, qy + (qy - py) / l * 5); }
+  }
   ctx.moveTo(Ax, Ay); ctx.lineTo(Bx, By); ctx.stroke();
-  // أسهم
-  const sx = (Bx - Ax), sy = (By - Ay); const sl = Math.hypot(sx, sy) || 1; const dx = sx / sl, dy = sy / sl; const as = 8;
-  for (const [px, py, d] of [[Ax, Ay, 1], [Bx, By, -1]]) {
+  const sx = Bx - Ax, sy = By - Ay; const sl = Math.hypot(sx, sy) || 1; const dx = sx / sl, dy = sy / sl; const as = 8;
+  for (const [px, py, d] of oneArrow ? [[Bx, By, -1]] : [[Ax, Ay, 1], [Bx, By, -1]]) {
     ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + d * dx * as - dy * as * 0.3, py + d * dy * as + dx * as * 0.3); ctx.lineTo(px + d * dx * as + dy * as * 0.3, py + d * dy * as - dx * as * 0.3); ctx.closePath(); ctx.fill();
   }
   let ang = Math.atan2(dy, dx); if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
   ctx.save(); ctx.translate((Ax + Bx) / 2, (Ay + By) / 2); ctx.rotate(ang);
   ctx.font = `bold ${S.set.labelPx}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.direction = 'ltr';
-  const txt = fmt(L); const tw = ctx.measureText(txt).width;
+  const tw = ctx.measureText(txt).width;
   ctx.fillStyle = S.set.light ? 'rgba(255,255,255,.8)' : 'rgba(20,24,30,.75)'; ctx.fillRect(-tw / 2 - 2, -S.set.labelPx - 4, tw + 4, S.set.labelPx + 2);
   ctx.fillStyle = color; ctx.fillText(txt, 0, -3); ctx.restore(); ctx.textAlign = 'start';
 }
@@ -634,7 +700,8 @@ function setTool(name) {
   if (S.tool && S.tool.name === name && name !== 'select') name = 'select';
   S.tool = { name, picks: [] }; S.measure = null; S.hover = null; S.aim = null; S.selObj = null;
   document.querySelectorAll('.tool[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === name));
-  hideResult(); refreshTool();
+  hideResult(); refreshTool(); catSync();
+  const d = TOOLS[name]; if (d && d.start) setTimeout(() => d.start(S.tool), 50);
 }
 function refreshTool() {
   const t = S.tool; const def = TOOLS[t.name];
@@ -648,7 +715,10 @@ function refreshTool() {
 }
 function drawTool() { const t = S.tool; if (!t) return; const d = TOOLS[t.name]; d.draw && d.draw(t); }
 
+// مكان الضغطة الفعلي (قبل الالتقاط) — لاختيار العناصر
+function tapXY(p) { return S.tapXY && Date.now() - S.tapXY[2] < 1500 ? [S.tapXY[0], S.tapXY[1]] : w2s(p.x, p.y); }
 async function handleTap(sx, sy) {
+  S.tapXY = [sx, sy, Date.now()];
   const t = S.tool; const def = TOOLS[t.name];
   if (def.tap) { const r = await def.tap(t, sx, sy); if (r !== false) { refreshTool(); return; } }
   if (def.pick) { const p = pickAt(sx, sy); await def.pick(t, p); refreshTool(); }
@@ -666,6 +736,11 @@ function hitTest(sx, sy) {
     else if (o.t === 'area') { const P = o.v.map(res); d = segD(P, true); const [wx, wy] = s2w(sx, sy); if (d > r && inPoly(P, wx, wy)) d = r * 0.9; }
     else if (o.t === 'dim') { const a = res(o.a), b = res(o.b); const L = U.dist2(a, b) || 1; const nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L; d = segD([{ x: a.x + nx * o.off, y: a.y + ny * o.off }, { x: b.x + nx * o.off, y: b.y + ny * o.off }]); }
     else if (o.t === 'text') { const [x, y] = w2s(o.x, o.y); d = Math.hypot(x - sx, y - sy) - 10; }
+    else if (o.t === 'circle') { const c = res(o.c); const [x, y] = w2s(c.x, c.y); d = Math.abs(Math.hypot(x - sx, y - sy) - o.r * S.view.s); }
+    else if (o.t === 'arc') d = segD(objGeom(o).pts, false);
+    else if (o.t === 'ldim') { const a = res(o.a), b = res(o.b), c = o.c; d = o.dir === 'h' ? segD([{ x: a.x, y: c.y }, { x: b.x, y: c.y }]) : segD([{ x: c.x, y: a.y }, { x: c.x, y: b.y }]); }
+    else if (o.t === 'adim') { const q = o.v.map(res); d = Math.min(segD([q[1], q[0]]), segD([q[1], q[2]])); }
+    else if (o.t === 'rdim') { const c = o.c; d = segD([o.dia ? { x: c.x - o.r * Math.cos(o.ang), y: c.y - o.r * Math.sin(o.ang) } : c, { x: c.x + o.r * Math.cos(o.ang), y: c.y + o.r * Math.sin(o.ang) }]); }
     if (d < r && (!best || d < best.d)) best = { obj: i, d };
   });
   return best;
@@ -682,6 +757,11 @@ function selectAt(sx, sy) {
     if (o.t === 'line') { const P = o.v.map(res); const rows = [['الطول الكلي', fmt(U.polyPerim(P, o.closed))], ['عدد النقط', P.length]]; if (o.closed) rows.push(['المساحة', fmt(Math.abs(U.polyArea(P))) + ' م²']); P.slice(0, -1).forEach((p, i) => { if (i < 12) rows.push([`ضلع ${i + 1}`, fmt(U.dist2(p, P[i + 1])) + '  ' + fA(U.azimuth(p, P[i + 1]))]); }); return showResult('خط توصيل', rows, [del, { t: 'أبعاد الأضلاع', fn: () => { snapshot(); const v = o.v; for (let i = 0; i < v.length - 1 + (o.closed ? 1 : 0); i++) S.objs.push({ t: 'dim', a: v[i], b: v[(i + 1) % v.length], off: 0 }); changed(); } }]); }
     if (o.t === 'area') { const P = o.v.map(res); const a = Math.abs(U.polyArea(P)); return showResult('مساحة', [['المساحة', fmt(a) + ' م²'], ['بالفدان', U.areaUnits(a)], ['المحيط', fmt(U.polyPerim(P))], ['الرؤوس', P.map(p => p.pid ?? '•').join('-')]], [del, { t: 'أبعاد الأضلاع', fn: () => { snapshot(); o.v.forEach((r, i) => S.objs.push({ t: 'dim', a: r, b: o.v[(i + 1) % o.v.length], off: 0 })); changed(); } }]); }
     if (o.t === 'dim') { const a = res(o.a), b = res(o.b); return showResult('بُعد', [['الطول', fmt(U.dist2(a, b))], ['الانحراف', fA(U.azimuth(a, b))]], [del, { t: 'قلب الجهة', fn: () => { snapshot(); o.off = -(o.off || 0) || (12 / S.view.s); changed(); } }]); }
+    if (o.t === 'circle') { const r = o.r; return showResult('دائرة', [['نصف القطر', fmt(r)], ['القطر', fmt(2 * r)], ['المحيط', fmt(U.PI2 * r)], ['المساحة', fmt(Math.PI * r * r) + ' م²']], [del]); }
+    if (o.t === 'arc') { const g = objGeom(o); const ai = g.arc; return showResult('قوس', ai ? [['نصف القطر', fmt(ai.r)], ['طول القوس', fmt(Math.abs(ai.sw) * ai.r)], ['الزاوية المركزية', fA(Math.abs(ai.sw))], ['الوتر', fmt(U.dist2(g.pts[0], g.pts[g.pts.length - 1]))]] : [['', '—']], [del]); }
+    if (o.t === 'ldim') { const a = res(o.a), b = res(o.b); return showResult(o.dir === 'h' ? 'بعد أفقي' : 'بعد رأسي', [['القيمة', fmt(o.dir === 'h' ? Math.abs(b.x - a.x) : Math.abs(b.y - a.y))], ['المسافة المائلة', fmt(U.dist2(a, b))]], [del]); }
+    if (o.t === 'adim') { const q = o.v.map(res); const cw = U.normAng(U.azimuth(q[1], q[2]) - U.azimuth(q[1], q[0])); return showResult('بعد زاوي', [['الزاوية', fA(cw > Math.PI ? U.PI2 - cw : cw)]], [del]); }
+    if (o.t === 'rdim') return showResult(o.dia ? 'القطر' : 'نصف القطر', [['القيمة', fmt(o.dia ? 2 * o.r : o.r)]], [del]);
     if (o.t === 'text') return showResult('نص', [['النص', U.esc(o.s)]], [del, { t: 'تعديل', fn: async () => { const v = await form('تعديل نص', [{ k: 's', label: 'النص', value: o.s }]); if (v) { snapshot(); o.s = v.s; changed(); } } }]);
   }
   if (S.D) {
@@ -708,18 +788,19 @@ function pointSheet(p) {
     <div class="row2"><div class="fld"><label>رقم النقطة</label><input id="pId" dir="ltr" value="${U.esc(p.id)}"></div><div class="fld"><label>الكود</label><input id="pC" value="${U.esc(p.code)}"></div></div>
     <div class="row3"><div class="fld"><label>E شرقي</label><input id="pE" dir="ltr" inputmode="decimal" value="${p.e.toFixed(4)}"></div><div class="fld"><label>N شمالي</label><input id="pN" dir="ltr" inputmode="decimal" value="${p.n.toFixed(4)}"></div><div class="fld"><label>Z منسوب</label><input id="pZ" dir="ltr" inputmode="decimal" value="${(+p.z || 0).toFixed(3)}"></div></div>
     <div class="muted">المصدر: ${U.esc(p.src || '')}</div>
-    <div class="acts"><button class="btn bad" id="pDel">مسح</button><button class="btn" id="pMv">تحريك بالإصبع</button><button class="btn" id="pZm">تكبير عليها</button><button class="btn pri" id="pSave">حفظ</button></div>`, s => {
+    <div class="acts"><button class="btn bad" id="pDel">مسح</button><button class="btn" id="pMv">تحريك بالإصبع</button><button class="btn" id="pZm">تكبير عليها</button><button class="btn" id="pNav">🧭 توجيه GPS</button><button class="btn pri" id="pSave">حفظ</button></div>`, s => {
     s.querySelector('#pSave').onclick = () => {
       const nid = s.querySelector('#pId').value.trim() || p.id;
       if (nid !== p.id && S.ptMap.has(nid)) return toast('الرقم مستخدم لنقطة أخرى');
       snapshot();
-      if (nid !== p.id) { const old = p.id; for (const o of S.objs) for (const r of [o.a, o.b, ...(o.v || [])]) if (r && r.p === old) r.p = nid; p.id = nid; }
+      if (nid !== p.id) { const old = p.id; for (const o of S.objs) for (const r of [o.a, o.b, o.c, ...(o.v || [])]) if (r && r.p === old) r.p = nid; p.id = nid; }
       p.e = parseFloat(s.querySelector('#pE').value) || p.e; p.n = parseFloat(s.querySelector('#pN').value) || p.n;
       p.z = parseFloat(s.querySelector('#pZ').value) || 0; p.code = s.querySelector('#pC').value;
       reindex(); closeSheet(); changed(); toast('تم الحفظ');
     };
     s.querySelector('#pDel').onclick = () => { snapshot(); S.points = S.points.filter(q => q !== p); reindex(); closeSheet(); changed(); };
     s.querySelector('#pZm').onclick = () => { closeSheet(); zoomToPoint(p); };
+    s.querySelector('#pNav').onclick = () => { closeSheet(); gpsGuide({ x: p.e, y: p.n, id: p.id }); };
     s.querySelector('#pMv').onclick = () => { closeSheet(); setTool('move'); S.tool.picks = [{ x: p.e, y: p.n, z: p.z, pid: p.id }]; refreshTool(); };
   });
 }
@@ -789,7 +870,7 @@ function endPtr(e) {
   if (G.type === 'single' && e.type === 'pointerup' && !blocked) {
     const isPick = S.tool && S.tool.name !== 'select';
     if (S.aim && isPick) {
-      const a = S.aim; S.aim = null;
+      const a = S.aim; S.aim = null; S.tapXY = [a.x, a.y, Date.now()];
       const def = TOOLS[S.tool.name];
       if (def.tap && S.tool.obj !== undefined && S.tool.obj) handleTap(a.x, a.y);
       else if (def.pick) { const p = pickAt(a.x, a.y); Promise.resolve(def.pick(S.tool, p)).then(refreshTool); }
@@ -815,34 +896,51 @@ function pickFile(accept) {
     inp.click();
   });
 }
-async function openAny(f) {
-  if (!f) return;
+function fileKind(f) {
   const ext = (f.name.split('.').pop() || '').toLowerCase();
   const head = String.fromCharCode(...f.bytes.subarray(0, 6));
-  if (ext === 'dwg' || /^AC10\d\d/.test(head)) return loadDrawing(f, 'dwg');
-  if (ext === 'dxf') return loadDrawing(f, 'dxf');
-  if (ext === 'json' || ext === 'masah') return loadProjectFile(f);
+  if (ext === 'dwg' || /^AC10\d\d/.test(head)) return 'dwg';
+  if (ext === 'dxf') return 'dxf';
+  if (ext === 'json' || ext === 'masah') return 'json';
   const txt = U.decodeText(f.bytes.subarray(0, 4000));
-  if (/^\s*0\s*\r?\n\s*SECTION/.test(txt)) return loadDrawing(f, 'dxf');
+  if (/^\s*0\s*\r?\n\s*SECTION/.test(txt)) return 'dxf';
+  return 'pts';
+}
+// mode: 'auto' (من القائمة أو فتح بواسطة) | 'attach' (لوحة للمشروع الحالي)
+async function openAny(f, mode = 'auto') {
+  if (!f) return;
+  const k = fileKind(f);
+  if (k === 'json') return loadProjectFile(f);
+  if (k === 'dwg' || k === 'dxf') {
+    if (S.pid && (mode === 'attach' || !S.D)) return attachDrawing(f, k);
+    if (S.pid && mode === 'auto') {
+      const m = await menu('فتح ' + U.esc(f.name), [{ ic: '🆕', t: 'مشروع جديد باللوحة دي', sub: 'المشروع الحالي يتحفظ في القائمة', v: 'new' }, { ic: '🔁', t: 'استبدال لوحة المشروع الحالي', sub: 'النقط والقياسات تفضل زي ما هي', v: 'rep' }]);
+      if (!m) return; if (m.v === 'rep') return attachDrawing(f, k);
+    }
+    return openDrawingProject(f, k);
+  }
+  if (!S.pid) { const id = await createProject(f.name.replace(/\.[^.]+$/, ''), null); await openProject(id); }
   return importPoints(f);
 }
-async function loadDrawing(f, kind, silent) {
-  busy(true, 'جاري فتح اللوحة…');
+async function loadDrawing(f, kind, silent, cached) {
+  busy(true, 'جاري فتح اللوحة…'); let ok = false;
   try {
-    let src;
-    if (kind === 'dwg') src = await parseDWG(f.bytes.slice().buffer, t => busy(true, t));
+    let src = cached || null;
+    if (src) { /* من الكاش — أسرع بكتير */ }
+    else if (kind === 'dwg') src = await parseDWG(f.bytes.slice().buffer, t => busy(true, t));
     else { busy(true, 'قراءة DXF…'); await new Promise(r => setTimeout(r, 20)); src = parseDXF(U.decodeText(f.bytes)); }
     busy(true, 'تجهيز الرسم…'); await new Promise(r => setTimeout(r, 20));
     const D = buildDrawing(src);
     if (!D.polys.length && !D.texts.length && !D.dots.length) throw new Error('اللوحة فارغة أو غير مدعومة');
-    S.D = D; S.dname = f.name; $('#fileName').textContent = f.name;
-    if (!silent) { zoomTo(D.ext); ST.put('drawing', { name: f.name, kind, bytes: f.bytes }); toast(`تم فتح ${f.name} • ${D.polys.length.toLocaleString('en')} عنصر • ${D.layers.length} طبقة`); }
+    S.D = D; S.dname = f.name; ok = true; S.lastSrc = cached ? null : src;
+    if (!silent) { zoomTo(D.ext); toast(`تم فتح ${f.name} • ${D.polys.length.toLocaleString('en')} عنصر • ${D.layers.length} طبقة`); }
     updateEmpty();
   } catch (e) {
     console.error(e);
     toast('خطأ: ' + (e.message || e), 6000);
     if (kind === 'dwg' && !silent) sheet('تعذر فتح ملف DWG', `<p>${U.esc(e.message || e)}</p><p class="muted">• أول مرة يحتاج التطبيق إنترنت لتحميل محرك DWG.<br>• لو اللوحة بإصدار حديث جداً أو تالفة، احفظها من الأوتوكاد بصيغة DXF أو DWG 2013 وافتحها.</p><div class="acts"><button class="btn pri" data-close>حسناً</button></div>`);
   } finally { busy(false); redraw(); }
+  return ok;
 }
 
 async function importPoints(f) {
@@ -940,26 +1038,29 @@ function tableSheet() {
   fill();
 }
 function layersSheet() {
-  const app = [['pts', 'نقط المساحة'], ['lines', 'خطوط التوصيل'], ['dims', 'الأبعاد'], ['areas', 'المساحات'], ['txt', 'النصوص المضافة'], ['drawing', 'اللوحة (DWG/DXF)'], ['dtext', 'نصوص اللوحة']];
+  const app = [['pts', 'نقط المساحة'], ['dots', 'نقط اللوحة (POINT)'], ['lines', 'خطوط التوصيل'], ['dims', 'الأبعاد'], ['areas', 'المساحات'], ['txt', 'النصوص المضافة'], ['drawing', 'اللوحة (DWG/DXF)'], ['dtext', 'نصوص اللوحة']];
   const lab = [['showIds', 'أرقام النقط'], ['showZ', 'المناسيب'], ['showCode', 'الأكواد'], ['feddan', 'المساحة بالفدان']];
   const D = S.D;
+  if (S.show.dots === undefined) S.show.dots = true;
   const s = sheet('الطبقات', `
+    <div class="menu" style="margin-bottom:8px"><button id="lSty">🎨 <span>شكل ولون وحجم النقط</span></button></div>
     <div class="muted">عناصر التطبيق</div>
     ${app.map(([k, t]) => `<label class="chk"><input type="checkbox" data-s="${k}" ${S.show[k] ? 'checked' : ''}> ${t}</label>`).join('')}
     ${lab.map(([k, t]) => `<label class="chk"><input type="checkbox" data-t="${k}" ${S.set[k] ? 'checked' : ''}> ${t}</label>`).join('')}
     ${D ? `<div class="muted" style="margin-top:12px;display:flex;gap:6px;align-items:center">طبقات اللوحة (${D.layers.length}) <span class="grow"></span><button class="btn sm" id="lAll">إظهار الكل</button><button class="btn sm" id="lNone">إخفاء الكل</button></div>
     <div class="fld"><input id="lQ" placeholder="بحث في الطبقات…"></div><div id="lL"></div>` : ''}`);
+  s.querySelector('#lSty').onclick = styleSheet;
   s.querySelectorAll('[data-s]').forEach(i => i.onchange = () => { S.show[i.dataset.s] = i.checked; redraw(); });
   s.querySelectorAll('[data-t]').forEach(i => i.onchange = () => { S.set[i.dataset.t] = i.checked; saveSet(); redraw(); });
   if (!D) return;
   const fill = () => {
     const q = (s.querySelector('#lQ').value || '').toLowerCase();
     s.querySelector('#lL').innerHTML = D.layers.map((l, i) => ({ l, i })).filter(({ l }) => !q || l.name.toLowerCase().includes(q)).map(({ l, i }) => `<label class="chk"><input type="checkbox" data-l="${i}" ${l.visible ? 'checked' : ''}><span class="sw" style="background:${l.color}"></span>${U.esc(l.name)}<span class="cnt">${l.count}</span></label>`).join('');
-    s.querySelectorAll('[data-l]').forEach(i => i.onchange = () => { D.layers[+i.dataset.l].visible = i.checked; redraw(); });
+    s.querySelectorAll('[data-l]').forEach(i => i.onchange = () => { D.layers[+i.dataset.l].visible = i.checked; redraw(); saveProjectSoon(); });
   };
   s.querySelector('#lQ').oninput = fill;
-  s.querySelector('#lAll').onclick = () => { D.layers.forEach(l => l.visible = true); fill(); redraw(); };
-  s.querySelector('#lNone').onclick = () => { D.layers.forEach(l => l.visible = false); fill(); redraw(); };
+  s.querySelector('#lAll').onclick = () => { D.layers.forEach(l => l.visible = true); fill(); redraw(); saveProjectSoon(); };
+  s.querySelector('#lNone').onclick = () => { D.layers.forEach(l => l.visible = false); fill(); redraw(); saveProjectSoon(); };
   fill();
 }
 
@@ -1053,7 +1154,7 @@ async function transformDialog(direct) {
     const v = await form('إعادة ترقيم', [{ k: 'pre', label: 'بادئة تضاف للأرقام', value: '' }, { k: 'add', label: 'رقم يضاف للأرقام الرقمية', type: 'num', value: '0' }]);
     if (!v) return; snapshot(); const add = parseInt(v.add) || 0; const map = new Map();
     for (const p of S.points) { const old = p.id; let nid = /^\d+$/.test(old) && add ? String(+old + add) : old; nid = v.pre + nid; map.set(old, nid); p.id = nid; }
-    for (const o of S.objs) for (const r of [o.a, o.b, ...(o.v || [])]) if (r && r.p != null && map.has(r.p)) r.p = map.get(r.p);
+    for (const o of S.objs) for (const r of [o.a, o.b, o.c, ...(o.v || [])]) if (r && r.p != null && map.has(r.p)) r.p = map.get(r.p);
     reindex(); changed(); return toast('تمت إعادة الترقيم');
   }
   // Helmert نقطتين
@@ -1107,7 +1208,7 @@ async function exportData(name, data, mime) {
   try { const r = await N.saveFile(name, data, mime, m.v); if (m.v === 'save') toast('تم الحفظ: ' + (r && r.path || 'Download/Masah/' + name), 4000); }
   catch (e) { toast('فشل الحفظ: ' + (e.message || e)); }
 }
-function baseName() { return (S.dname || 'masah').replace(/\.[^.]+$/, ''); }
+function baseName() { const m = pjMeta(S.pid); return (m && m.name || S.dname || 'masah').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_'); }
 async function exportMenu() {
   const m = await menu('تصدير', [
     { ic: '📄', t: 'النقط CSV', sub: `${S.set.csv} (يتغير من الإعدادات)`, v: 'csv' },
@@ -1115,14 +1216,18 @@ async function exportMenu() {
     { ic: '📐', t: 'DXF — النقط والرسومات المضافة', sub: 'تفتح على الأوتوكاد', v: 'dxf' },
     S.D && { ic: '🗺️', t: 'DXF — اللوحة كاملة + النقط', sub: 'كل الطبقات الظاهرة', v: 'dxfall' },
     { ic: '📊', t: 'تقرير القياسات والمساحات CSV', v: 'rep' },
-    { ic: '🗂️', t: 'حفظ المشروع كامل (JSON)', sub: 'للنسخ الاحتياطي أو فتحه على جهاز آخر', v: 'proj' }
+    { ic: '🗂️', t: 'حفظ المشروع (JSON)', sub: 'النقط والقياسات — للنسخ الاحتياطي', v: 'proj' },
+    S.D && { ic: '📦', t: 'المشروع كامل باللوحة', sub: 'ابعته لزميلك يفتحه على مساح DWG بنفس الشكل', v: 'projfull' },
+    S.tool && S.tool.name === 'stake' && S.tool.rows && S.tool.rows.length && { ic: '🎯', t: 'جدول التوقيع CSV', v: 'stake' }
   ].filter(Boolean));
   if (!m) return;
   const bn = baseName();
   if (m.v === 'csv') return exportData(bn + '-points.csv', PT.toCSV(S.points, S.set.csv, S.set.dec), 'text/csv');
   if (m.v === 'sdr') return exportData(bn + '-points.sdr', PT.toSDR(S.points), 'text/plain');
   if (m.v === 'dxf' || m.v === 'dxfall') return exportData(bn + (m.v === 'dxfall' ? '-full' : '-survey') + '.dxf', buildDXF(m.v === 'dxfall'), 'application/dxf');
-  if (m.v === 'proj') return exportData(bn + '.masah.json', JSON.stringify({ app: 'masah', v: 1, points: S.points, objs: S.objs, dname: S.dname }), 'application/json');
+  if (m.v === 'proj') return exportData(bn + '.masah.json', JSON.stringify({ app: 'masah', v: 2, name: bn, points: S.points, objs: S.objs, dname: S.dname, crs: S.crs }), 'application/json');
+  if (m.v === 'projfull') { const dw = await ST.get('dwg:' + S.pid); return exportData(bn + '.masah.json', JSON.stringify({ app: 'masah', v: 2, name: bn, points: S.points, objs: S.objs, dname: S.dname, crs: S.crs, drawing: dw ? { name: dw.name, kind: dw.kind, b64: U.b64FromBytes(toU8(dw.bytes)) } : null }), 'application/json'); }
+  if (m.v === 'stake') return exportData(bn + '-stakeout.csv', stakeCSV(S.tool), 'text/csv');
   if (m.v === 'rep') {
     const L = ['النوع,القيمة,التفاصيل'];
     S.objs.forEach(o => {
@@ -1152,6 +1257,15 @@ function buildDXF(withDrawing) {
     if (o.t === 'line') geo.lines.push({ layer: lay('SV_LINES', 2), pts: o.v.map(res), closed: o.closed });
     if (o.t === 'area') { const P = o.v.map(res); const a = Math.abs(U.polyArea(P)); const c = U.centroid(P); geo.lines.push({ layer: lay('SV_AREAS', 4), pts: P, closed: true }); geo.texts.push({ layer: 'SV_AREAS', x: c.x, y: c.y, h: th * 1.2, s: a.toFixed(2) + ' m2' }); }
     if (o.t === 'text') geo.texts.push({ layer: lay('SV_TEXT', 7), x: o.x, y: o.y, h: o.h, rot: o.rot, s: o.s });
+    if (o.t === 'circle' || o.t === 'arc') { const g = objGeom(o); geo.lines.push({ layer: lay('SV_LINES', 2), pts: g.pts, closed: g.closed }); }
+    if (o.t === 'ldim' || o.t === 'rdim' || o.t === 'adim') {
+      lay('SV_DIMS', 5); let A, B, txt;
+      if (o.t === 'ldim') { const a = res(o.a), b = res(o.b); [A, B] = o.dir === 'h' ? [{ x: a.x, y: o.c.y }, { x: b.x, y: o.c.y }] : [{ x: o.c.x, y: a.y }, { x: o.c.x, y: b.y }]; txt = (o.dir === 'h' ? Math.abs(b.x - a.x) : Math.abs(b.y - a.y)).toFixed(S.set.dec); geo.lines.push({ layer: 'SV_DIMS', pts: [a, A] }, { layer: 'SV_DIMS', pts: [b, B] }); }
+      else if (o.t === 'rdim') { const c = o.c; B = { x: c.x + o.r * Math.cos(o.ang), y: c.y + o.r * Math.sin(o.ang) }; A = o.dia ? { x: 2 * c.x - B.x, y: 2 * c.y - B.y } : c; txt = (o.dia ? '%%c' : 'R') + (o.dia ? 2 * o.r : o.r).toFixed(S.set.dec); }
+      else { const q = o.v.map(res); A = q[0]; B = q[2]; geo.lines.push({ layer: 'SV_DIMS', pts: [q[0], q[1], q[2]] }); const cw = U.normAng(U.azimuth(q[1], q[2]) - U.azimuth(q[1], q[0])); txt = U.fmtAng(cw > Math.PI ? U.PI2 - cw : cw, 'deg'); }
+      if (o.t !== 'adim') geo.lines.push({ layer: 'SV_DIMS', pts: [A, B] });
+      geo.texts.push({ layer: 'SV_DIMS', x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 + th * 0.3, h: th, s: txt });
+    }
     if (o.t === 'dim') {
       const a = res(o.a), b = res(o.b); const L = U.dist2(a, b) || 1; const nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L; const off = o.off || 0;
       const A = { x: a.x + nx * off, y: a.y + ny * off }, B = { x: b.x + nx * off, y: b.y + ny * off };
@@ -1168,7 +1282,12 @@ async function loadProjectFile(f) {
   try {
     const j = JSON.parse(U.decodeText(f.bytes));
     if (!j.points) throw new Error('ملف غير صحيح');
-    snapshot(); S.points = j.points; S.objs = j.objs || []; reindex(); changed(); zoomExtents(); toast('تم فتح المشروع');
+    let dw = null;
+    if (j.drawing && j.drawing.b64) dw = { name: j.drawing.name, kind: j.drawing.kind, bytes: U.bytesFromB64(j.drawing.b64) };
+    const id = await createProject(j.name || f.name.replace(/(\.masah)?\.json$/i, ''), dw);
+    await ST.put('proj:' + id, { points: j.points, objs: j.objs || [], crs: j.crs || null });
+    const m = pjMeta(id); m.pts = j.points.length; m.objs = (j.objs || []).length; await savePJ();
+    await openProject(id); toast('تم استيراد المشروع');
   } catch (e) { toast('خطأ: ' + e.message); }
 }
 
@@ -1183,16 +1302,18 @@ async function settingsSheet() {
       <div class="fld"><label>صيغة الزوايا</label><select data-k="ang"><option value="dms" ${S.set.ang === 'dms' ? 'selected' : ''}>درجات دقائق ثواني</option><option value="deg" ${S.set.ang === 'deg' ? 'selected' : ''}>درجات عشرية</option><option value="gon" ${S.set.ang === 'gon' ? 'selected' : ''}>جراد</option></select></div>
       <div class="fld"><label>ترتيب تصدير CSV</label><select data-k="csv">${['PNEZD', 'PENZD', 'NEZ', 'ENZ'].map(o => `<option ${S.set.csv === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
       <div class="fld"><label>حجم خط الأرقام</label><select data-k="labelPx">${[10, 12, 14, 16, 18].map(o => `<option ${S.set.labelPx == o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
-      <div class="fld"><label>حجم علامة النقطة</label><select data-k="ptSize">${[3, 4, 5, 7, 9].map(o => `<option ${S.set.ptSize == o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
       <div class="fld"><label>الرقم التالي للنقط</label><input data-k="nextId" dir="ltr" inputmode="numeric" value="${S.set.nextId}"></div>
     </div>
     <label class="chk"><input type="checkbox" data-k="light" ${S.set.light ? 'checked' : ''}> خلفية بيضاء</label>
     <label class="chk"><input type="checkbox" data-k="aim" ${S.set.aim ? 'checked' : ''}> مؤشر التصويب فوق الإصبع (عند السحب)</label>
+    <label class="chk"><input type="checkbox" id="stAwake" ${S.set.awake ? 'checked' : ''}> إبقاء الشاشة منورة (للشغل في الموقع)</label>
     <div class="menu" style="margin-top:12px">
+      <button id="stStyle">🎨 <span>شكل ولون وحجم النقط<small>نقط اللوحة ونقط الرفع</small></span></button>
+      <button id="stCrs">🌐 <span>نظام إحداثيات الـ GPS<small>${U.esc(crsName())}</small></span></button>
       <button id="stWeb">🔄 <span>التحقق من تحديث المحتوى<small>الإصدار ${U.esc(window.APP_VERSION)}</small></span></button>
       <button id="stApk">📦 <span>التحقق من تحديث التطبيق (APK)<small>${inst ? 'البناء المثبت: ' + inst.n : 'نسخة الويب'}</small></span></button>
-      <button id="stNew">🧹 <span>مشروع جديد<small>مسح النقط والرسومات (اللوحة تبقى)</small></span></button>
-      <button id="stClose">🗙 <span>إغلاق اللوحة</span></button>
+      ${S.pid ? `<button id="stNew">🧹 <span>مسح نقط ورسومات المشروع<small>اللوحة تفضل موجودة</small></span></button>
+      <button id="stClose">🏠 <span>الرجوع لقائمة المشاريع</span></button>` : ''}
       <button id="stHelp">❓ <span>دليل الأوامر</span></button>
     </div>
     <p class="muted" style="text-align:center;margin-top:14px">مساح DWG • تم عمل التطبيق بواسطة Mahmoud A Zarzoura</p>`);
@@ -1204,8 +1325,11 @@ async function settingsSheet() {
   const ap = s.querySelector('#apkUp'); if (ap) ap.onclick = () => UP.doInstallApk(upd.url, toast);
   s.querySelector('#stWeb').onclick = () => UP.checkWeb(true, toast);
   s.querySelector('#stApk').onclick = async () => { if (!N.isNative()) return toast('هذه نسخة الويب — حمّل الـ APK من صفحة الإصدارات'); const u = await UP.apkUpdateAvailable(); if (u) UP.doInstallApk(u.url, toast); else toast('✓ التطبيق على أحدث بناء'); };
-  s.querySelector('#stNew').onclick = async () => { closeSheet(); if (await confirmBox('مسح كل النقط والخطوط والأبعاد والمساحات؟', 'مسح')) { snapshot(); S.points = []; S.objs = []; reindex(); S.set.nextId = 1; S.set.prefix = ''; saveSet(); changed(); } };
-  s.querySelector('#stClose').onclick = () => { closeSheet(); S.D = null; S.dname = ''; $('#fileName').textContent = ''; ST.del('drawing'); updateEmpty(); redraw(); };
+  s.querySelector('#stStyle').onclick = styleSheet;
+  s.querySelector('#stCrs').onclick = () => crsMenu();
+  s.querySelector('#stAwake').onchange = e => setAwake(e.target.checked);
+  if (S.pid) s.querySelector('#stNew').onclick = async () => { closeSheet(); if (await confirmBox('مسح كل النقط والخطوط والأبعاد والمساحات؟', 'مسح')) { snapshot(); S.points = []; S.objs = []; reindex(); S.set.nextId = 1; S.set.prefix = ''; saveSet(); changed(); } };
+  if (S.pid) s.querySelector('#stClose').onclick = () => { closeSheet(); goHome(); };
   s.querySelector('#stHelp').onclick = helpSheet;
 }
 function applyTheme() { document.documentElement.classList.toggle('light', !!S.set.light); }
@@ -1218,7 +1342,7 @@ function snapSheet() {
 }
 function snapBadge() {
   $('#snapBadge').textContent = S.set.snapOn ? '🧲 OSNAP' : 'OSNAP OFF';
-  document.querySelector('[data-act=snap]').classList.toggle('off-snap', !S.set.snapOn);
+  document.querySelector('[data-act=snap]')?.classList.toggle('off-snap', !S.set.snapOn);
 }
 function helpSheet() {
   sheet('دليل الأوامر', `<div class="prev" style="max-height:none;white-space:pre-wrap">dist 1 5        مسافة وانحراف بين نقطتين (أو di / inv)
@@ -1254,7 +1378,7 @@ function runCmd(line) {
     else if (c === 'dim') { const r = refTok(args[0]), q = refTok(args[1]); if (!r || !q) return toast('نقطة غير موجودة'); snapshot(); S.objs.push({ t: 'dim', a: refOf(r), b: refOf(q), off: parseFloat(args[2]) || 0 }); changed(); }
     else if (c === 'pt' || c === 'p') { const e = parseFloat(args[0]), n = parseFloat(args[1]); if (isNaN(e) || isNaN(n)) return toast('pt E N [Z] [كود]'); snapshot(); const q = addPoint({ e, n, z: parseFloat(args[2]) || 0, code: args.slice(3).join(' ') }); changed(); toast('نقطة ' + q.id); }
     else if (c === 'move') { const p = S.ptMap.get(args[0]); if (!p) return toast('نقطة غير موجودة'); snapshot(); p.e = parseFloat(args[1]); p.n = parseFloat(args[2]); if (args[3]) p.z = parseFloat(args[3]); changed(); }
-    else if (c === 'ren') { const p = S.ptMap.get(args[0]); if (!p || !args[1] || S.ptMap.has(args[1])) return toast('تعذر'); snapshot(); for (const o of S.objs) for (const r of [o.a, o.b, ...(o.v || [])]) if (r && r.p === p.id) r.p = args[1]; p.id = args[1]; reindex(); changed(); }
+    else if (c === 'ren') { const p = S.ptMap.get(args[0]); if (!p || !args[1] || S.ptMap.has(args[1])) return toast('تعذر'); snapshot(); for (const o of S.objs) for (const r of [o.a, o.b, o.c, ...(o.v || [])]) if (r && r.p === p.id) r.p = args[1]; p.id = args[1]; reindex(); changed(); }
     else if (c === 'del') { const p = S.ptMap.get(args[0]); if (!p) return toast('نقطة غير موجودة'); snapshot(); S.points = S.points.filter(q => q !== p); reindex(); changed(); }
     else if (c === 'find' || c === 'f') { const p = S.ptMap.get(args[0]); if (!p) return toast('نقطة غير موجودة'); zoomToPoint(p); }
     else if (c === 'ze' || (c === 'zoom' || c === 'z')) zoomExtents();
@@ -1272,9 +1396,16 @@ document.addEventListener('click', async e => {
   const a = b.dataset.act;
   if (a === 'menu-open') {
     const m = await menu('فتح', [{ ic: '📐', t: 'فتح لوحة DWG / DXF', v: 'dwg' }, { ic: '📍', t: 'استيراد نقط SDR / GSI / CSV / TXT', v: 'pts' }, { ic: '🗂️', t: 'فتح مشروع محفوظ (JSON)', v: 'proj' }]);
-    if (m) openAny(await pickFile());
+    if (m) openAny(await pickFile(), m.v === 'dwg' ? 'auto' : 'auto');
   }
-  else if (a === 'open-dwg' || a === 'import-pts') openAny(await pickFile());
+  else if (a === 'open-dwg') openAny(await pickFile(), 'attach');
+  else if (a === 'import-pts') ptsMenu();
+  else if (a === 'home') goHome();
+  else if (a === 'layon') layOn();
+  else if (a === 'layprev') layPrev();
+  else if (a === 'style') styleSheet();
+  else if (a === 'help') helpSheet();
+  else if (a === 'gps') gpsButton();
   else if (a === 'table') tableSheet();
   else if (a === 'layers') layersSheet();
   else if (a === 'menu-export') exportMenu();
@@ -1302,25 +1433,791 @@ document.addEventListener('keydown', e => {
 });
 window.addEventListener('resize', resize);
 
+// ================= أدوات الرسم والتعديل (زي الأوتوكاد) =================
+function circ3(a, b, c) {
+  const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y)); if (Math.abs(d) < 1e-12) return null;
+  const a2 = a.x * a.x + a.y * a.y, b2 = b.x * b.x + b.y * b.y, c2 = c.x * c.x + c.y * c.y;
+  const x = (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d, y = (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d;
+  return { x, y, r: Math.hypot(a.x - x, a.y - y) };
+}
+function arcInfo(a, b, c) {
+  const C = circ3(a, b, c); if (!C) return null;
+  const t0 = Math.atan2(a.y - C.y, a.x - C.x), t1 = Math.atan2(b.y - C.y, b.x - C.x), t2 = Math.atan2(c.y - C.y, c.x - C.x);
+  const sw = U.normAng(t1 - t0) < U.normAng(t2 - t0) ? U.normAng(t2 - t0) : -U.normAng(t0 - t2);
+  return { ...C, a0: t0, sw };
+}
+function arcPtsW(ai, n = 48) { const o = []; for (let i = 0; i <= n; i++) { const a = ai.a0 + ai.sw * i / n; o.push({ x: ai.x + ai.r * Math.cos(a), y: ai.y + ai.r * Math.sin(a) }); } return o; }
+function circlePts(c, r, n = 72) { const o = []; for (let i = 0; i < n; i++) { const a = i / n * U.PI2; o.push({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) }); } return o; }
+function objGeom(o) {
+  if (o.t === 'line') return { pts: o.v.map(res), closed: !!o.closed };
+  if (o.t === 'area') return { pts: o.v.map(res), closed: true };
+  if (o.t === 'circle') { const c = res(o.c); return { pts: circlePts(c, o.r), closed: true, circle: { x: c.x, y: c.y, r: o.r } }; }
+  if (o.t === 'arc') { const [a, b, c] = o.v.map(res); const ai = arcInfo(a, b, c); return ai ? { pts: arcPtsW(ai), closed: false, arc: ai, circle: ai } : { pts: [a, c], closed: false }; }
+  return null;
+}
+// الشكل اللي تحت الإصبع: من رسوماتك أو من اللوحة
+function geomAt(sx, sy) {
+  const h = hitTest(sx, sy);
+  if (h && h.obj != null) { const g = objGeom(S.objs[h.obj]); if (g) return { ...g, oi: h.obj }; }
+  if (S.D) {
+    const [wx, wy] = s2w(sx, sy); const pi = pickPoly(S.D, wx, wy, snapR() / S.view.s);
+    if (pi >= 0) {
+      const poly = S.D.polys[pi]; const P = []; for (let k = 0; k < poly.p.length; k += 2) P.push({ x: poly.p[k], y: poly.p[k + 1] });
+      const g = { pts: P, closed: poly.closed, dwg: true };
+      if (poly.meta && poly.meta.circle) { const c = P.reduce((a, q) => ({ x: a.x + q.x / P.length, y: a.y + q.y / P.length }), { x: 0, y: 0 }); g.circle = { x: c.x, y: c.y, r: poly.meta.circle }; }
+      else if (!poly.closed && P.length > 6) { const C = circ3(P[0], P[P.length >> 1], P[P.length - 1]); if (C && P.every(q => Math.abs(Math.hypot(q.x - C.x, q.y - C.y) - C.r) < C.r * 0.01)) g.circle = C; }
+      return g;
+    }
+  }
+  return null;
+}
+function offsetPts(P, closed, d) {
+  const Q = []; for (const p of P) if (!Q.length || U.dist2(Q[Q.length - 1], p) > 1e-9) Q.push(p);
+  if (closed && Q.length > 2 && U.dist2(Q[0], Q[Q.length - 1]) < 1e-9) Q.pop();
+  const n = Q.length; if (n < 2) return null;
+  const m = closed ? n : n - 1, segs = [];
+  for (let i = 0; i < m; i++) { const a = Q[i], b = Q[(i + 1) % n], L = U.dist2(a, b); const nx = -(b.y - a.y) / L * d, ny = (b.x - a.x) / L * d; segs.push([{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }]); }
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const prev = closed ? segs[(i - 1 + m) % m] : segs[i - 1], next = closed ? segs[i % m] : segs[i];
+    if (!prev) { out.push(next[0]); continue; } if (!next) { out.push(prev[1]); continue; }
+    const x = U.lineIntersect(prev[0], prev[1], next[0], next[1]);
+    out.push(!x || U.dist2(x, prev[1]) > Math.abs(d) * 20 ? prev[1] : { x: x.x, y: x.y });
+  }
+  return out;
+}
+function offsetGeom(g, d, side) {
+  if (g.circle && (g.closed || !g.arc)) {
+    if (g.closed) { const r = g.circle.r + (Math.hypot(side.x - g.circle.x, side.y - g.circle.y) > g.circle.r ? d : -d); return r > 0 ? { t: 'circle', c: { x: g.circle.x, y: g.circle.y }, r } : null; }
+  }
+  const P = g.pts; let best = Infinity, sg = 1;
+  for (let i = 0; i < P.length - (g.closed ? 0 : 1); i++) {
+    const a = P[i], b = P[(i + 1) % P.length]; const c = U.closestOnSeg(a.x, a.y, b.x, b.y, side.x, side.y); const dd = Math.hypot(c.x - side.x, c.y - side.y);
+    if (dd < best) { best = dd; sg = ((b.x - a.x) * (side.y - a.y) - (b.y - a.y) * (side.x - a.x)) >= 0 ? 1 : -1; }
+  }
+  const out = offsetPts(P, g.closed, d * sg); if (!out) return null;
+  return { t: 'line', v: out, closed: g.closed };
+}
+TOOLS.offset = {
+  prompt: t => !t.d ? 'اكتب مسافة الإزاحة' : !t.src ? `اضغط على الخط (أو الدائرة) اللي عايز تعمله إزاحة ${fmt(t.d)} م` : 'اضغط في الناحية اللي عايز الإزاحة فيها',
+  start: t => { if (!t.d) offsetAsk(t); },
+  pick(t, p) {
+    if (!t.d) return offsetAsk(t);
+    if (!t.src) { const [sx, sy] = tapXY(p); const g = geomAt(sx, sy); if (!g) return toast('اضغط على خط أو دائرة'); t.src = g; return; }
+    const o = offsetGeom(t.src, t.d, p); if (!o) return toast('تعذر عمل الإزاحة');
+    snapshot(); S.objs.push(o); changed(); t.src = null; toast('✓ تم — اختار خط تاني لنفس المسافة');
+  },
+  buttons: t => [{ t: t.d ? `المسافة ${fmt(t.d)} ✏️` : 'المسافة', pri: !t.d, fn: () => offsetAsk(t) }, t.src && { t: 'إلغاء الاختيار', fn: () => { t.src = null; refreshTool(); } }],
+  draw(t) {
+    if (!t.src) return;
+    strokePts(t.src.pts, t.src.closed); ctx.strokeStyle = '#ff4d6d'; ctx.lineWidth = 2.5; ctx.stroke();
+    if (S.hover && t.d) { const g = offsetGeom(t.src, t.d, S.hover); if (g) { ctx.setLineDash([7, 5]); drawObj(g, '#ffe14d'); ctx.setLineDash([]); } }
+  }
+};
+async function offsetAsk(t) {
+  const v = await form('مسافة الإزاحة (Offset)', [{ k: 'd', label: 'المسافة بالمتر', type: 'num', value: String(t.d || S.set.offD || 1) }], 'تمام');
+  const d = parseFloat(v && v.d); if (d > 0) { t.d = d; S.set.offD = d; saveSet(); } refreshTool();
+}
+TOOLS.seg = {
+  prompt: t => t.last ? `النقطة التالية${t.len ? ' — آخر طول ' + fmt(t.len) : ''}` : 'اختر بداية الخط',
+  pick(t, p) { if (!t.last) { t.last = p; return; } snapshot(); S.objs.push({ t: 'line', v: [refOf(t.last), refOf(p)] }); t.len = U.dist2(t.last, p); t.last = p; changed(); },
+  buttons: t => [t.last && { t: 'بطول وانحراف', pri: true, fn: async () => {
+    const v = await form('الضلع التالي', [{ type: 'row', items: [{ k: 'l', label: 'الطول (م)', type: 'num' }, { k: 'a', label: 'الانحراف من الشمال (DD.MMSS)', type: 'ltr' }] }], 'رسم');
+    const L = parseFloat(v && v.l), A = v && U.parseAngle(v.a, true); if (!(L > 0) || isNaN(A)) return;
+    TOOLS.seg.pick(S.tool, { x: t.last.x + L * Math.sin(A), y: t.last.y + L * Math.cos(A) }); refreshTool();
+  } }, t.last && { t: 'إنهاء ✓', fn: () => { t.last = null; refreshTool(); } }],
+  enter: t => { t.last = null; },
+  draw(t) { if (t.last) { rubber([t.last], S.hover); markPicks([t.last]); } }
+};
+TOOLS.rect = {
+  prompt: t => t.picks.length ? 'اختر الركن المقابل' : 'اختر أول ركن للمستطيل',
+  pick(t, p) {
+    t.picks.push(p); if (t.picks.length < 2) return;
+    const [a, b] = t.picks; t.picks = []; snapshot();
+    S.objs.push({ t: 'line', closed: true, v: [{ x: a.x, y: a.y }, { x: b.x, y: a.y }, { x: b.x, y: b.y }, { x: a.x, y: b.y }] }); changed();
+    showResult('مستطيل', [['العرض', fmt(Math.abs(b.x - a.x))], ['الطول', fmt(Math.abs(b.y - a.y))], ['المساحة', fmt(Math.abs((b.x - a.x) * (b.y - a.y))) + ' م²']]);
+  },
+  draw(t) { if (t.picks.length && S.hover) { const a = t.picks[0], b = S.hover; ctx.setLineDash([6, 4]); drawObj({ t: 'line', closed: true, v: [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }] }, '#ffe14d'); ctx.setLineDash([]); } markPicks(t.picks); }
+};
+TOOLS.circle = {
+  prompt: t => t.picks.length ? 'اضغط نقطة على المحيط (أو اكتب نصف القطر)' : 'اختر مركز الدائرة',
+  pick(t, p) { if (!t.picks.length) { t.picks.push(p); return; } addCircle(t.picks[0], U.dist2(t.picks[0], p)); t.picks = []; },
+  buttons: t => [t.picks.length && { t: 'اكتب نصف القطر', pri: true, fn: async () => { const v = await form('نصف القطر', [{ k: 'r', label: 'نصف القطر (م)', type: 'num' }]); const r = parseFloat(v && v.r); if (r > 0) { addCircle(t.picks[0], r); t.picks = []; } refreshTool(); } }],
+  draw(t) { if (t.picks.length && S.hover) { ctx.setLineDash([6, 4]); drawObj({ t: 'circle', c: t.picks[0], r: U.dist2(t.picks[0], S.hover) }, '#ffe14d'); ctx.setLineDash([]); } markPicks(t.picks); }
+};
+function addCircle(c, r) { if (!(r > 0)) return; snapshot(); S.objs.push({ t: 'circle', c: refOf(c), r }); changed(); toast(`دائرة نق ${fmt(r)} • المساحة ${fmt(Math.PI * r * r)} م²`); }
+TOOLS.arc3 = {
+  prompt: t => ['اختر بداية القوس', 'اختر نقطة على القوس', 'اختر نهاية القوس'][t.picks.length],
+  pick(t, p) {
+    t.picks.push(p); if (t.picks.length < 3) return;
+    const ai = arcInfo(...t.picks); if (!ai) { t.picks = []; return toast('النقط على خط واحد'); }
+    snapshot(); S.objs.push({ t: 'arc', v: t.picks.map(refOf) }); t.picks = []; changed();
+    showResult('قوس', [['نصف القطر', fmt(ai.r)], ['طول القوس', fmt(Math.abs(ai.sw) * ai.r)], ['الزاوية المركزية', fA(Math.abs(ai.sw))]]);
+  },
+  draw(t) { if (t.picks.length === 2 && S.hover) { const ai = arcInfo(t.picks[0], t.picks[1], S.hover); if (ai) { ctx.setLineDash([6, 4]); strokePts(arcPtsW(ai)); ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); } } else rubber(t.picks, S.hover); markPicks(t.picks); }
+};
+TOOLS.chain = {
+  prompt: t => t.picks.length < 2 ? (t.picks.length ? 'اختر النقطة التالية' : 'اختر أول نقطة') : `آخر ضلع ${fmt(U.dist2(t.picks[t.picks.length - 2], t.picks[t.picks.length - 1]))} • المجموع ${fmt(U.polyPerim(t.picks, false))}`,
+  pick(t, p) { t.picks.push(p); },
+  buttons: t => [t.picks.length >= 2 && { t: 'النتيجة', pri: true, fn: () => chainResult(t) }, t.picks.length && { t: 'رجوع ↶', fn: () => { t.picks.pop(); refreshTool(); } }, t.picks.length && { t: 'جديد', fn: () => { t.picks = []; hideResult(); refreshTool(); } }],
+  draw(t) {
+    rubber(t.picks, S.hover); markPicks(t.picks);
+    ctx.font = `bold ${S.set.labelPx}px sans-serif`; ctx.fillStyle = '#ffe14d'; ctx.textAlign = 'center'; ctx.direction = 'ltr';
+    for (let i = 1; i < t.picks.length; i++) { const a = t.picks[i - 1], b = t.picks[i]; const [x, y] = w2s((a.x + b.x) / 2, (a.y + b.y) / 2); ctx.fillText(fmt(U.dist2(a, b)), x, y - 6); }
+    ctx.textAlign = 'start';
+  }
+};
+function chainResult(t) {
+  const P = [...t.picks]; const rows = [['المجموع', `<b>${fmt(U.polyPerim(P, false))}</b>`]];
+  for (let i = 1; i < P.length && i <= 30; i++) rows.push([`ضلع ${i}${P[i - 1].pid != null ? ` (${P[i - 1].pid}→${P[i].pid ?? '•'})` : ''}`, fmt(U.dist2(P[i - 1], P[i])) + '  ' + fA(U.azimuth(P[i - 1], P[i]))]);
+  showResult('قياس مستمر', rows, [{ t: 'حفظ كخط', pri: true, fn: () => { snapshot(); S.objs.push({ t: 'line', v: P.map(refOf) }); changed(); hideResult(); } }, { t: 'أبعاد الأضلاع', fn: () => { snapshot(); for (let i = 1; i < P.length; i++) S.objs.push({ t: 'dim', a: refOf(P[i - 1]), b: refOf(P[i]), off: 0 }); changed(); } }]);
+}
+function ldimDir(a, b, c) {
+  if (c.x > Math.min(a.x, b.x) && c.x < Math.max(a.x, b.x)) return 'h';
+  if (c.y > Math.min(a.y, b.y) && c.y < Math.max(a.y, b.y)) return 'v';
+  return Math.abs(c.y - (a.y + b.y) / 2) > Math.abs(c.x - (a.x + b.x) / 2) ? 'h' : 'v';
+}
+TOOLS.dimlin = {
+  prompt: t => ['اختر النقطة الأولى', 'اختر النقطة الثانية', 'حدد مكان البعد (فوق/تحت = أفقي • يمين/شمال = رأسي)'][t.picks.length],
+  pick(t, p) { t.picks.push(p); if (t.picks.length === 3) { const [a, b, c] = t.picks; snapshot(); S.objs.push({ t: 'ldim', a: refOf(a), b: refOf(b), c: { x: c.x, y: c.y }, dir: ldimDir(a, b, c) }); t.picks = []; changed(); } },
+  draw(t) { if (t.picks.length === 2 && S.hover) { const [a, b] = t.picks; drawObj({ t: 'ldim', a, b, c: S.hover, dir: ldimDir(a, b, S.hover) }, '#ffe14d'); } else rubber(t.picks, S.hover); markPicks(t.picks); }
+};
+TOOLS.dimang = {
+  prompt: t => ['اختر نقطة على الضلع الأول', 'اختر رأس الزاوية', 'اختر نقطة على الضلع التاني'][t.picks.length],
+  pick(t, p) { t.picks.push(p); if (t.picks.length === 3) { snapshot(); S.objs.push({ t: 'adim', v: t.picks.map(refOf) }); t.picks = []; changed(); } },
+  draw(t) { if (t.picks.length === 2 && S.hover) drawADim([t.picks[0], t.picks[1], S.hover], '#ffe14d'); else rubber(t.picks, S.hover); markPicks(t.picks); }
+};
+function rdimTool(dia) {
+  return {
+    prompt: () => `اضغط على دائرة أو قوس (من رسوماتك أو من اللوحة) لعرض ${dia ? 'القطر' : 'نصف القطر'}`,
+    pick(t, p) {
+      const [sx, sy] = tapXY(p); const g = geomAt(sx, sy); if (!g || !g.circle) return toast('اضغط على دائرة أو قوس');
+      const c = g.circle; snapshot(); S.objs.push({ t: 'rdim', c: { x: c.x, y: c.y }, r: c.r, ang: Math.atan2(p.y - c.y, p.x - c.x), dia }); changed();
+      toast(`${dia ? 'القطر' : 'نصف القطر'} = ${fmt(dia ? 2 * c.r : c.r)}`);
+    }
+  };
+}
+TOOLS.dimrad = rdimTool(false); TOOLS.dimdia = rdimTool(true);
+
+// نقل/نسخ/تدوير/مرآة/مقياس للعناصر المرسومة
+function mapRef(r, f) { const q = res(r); const m = f(q); return { x: m.x, y: m.y, z: q.z }; }
+function xformObj(o, f, sc = 1, rot = 0) {
+  const n = JSON.parse(JSON.stringify(o));
+  for (const k of ['a', 'b', 'c']) if (o[k] && typeof o[k] === 'object') n[k] = mapRef(o[k], f);
+  if (o.v) n.v = o.v.map(r => mapRef(r, f));
+  if (o.t === 'circle' || o.t === 'rdim') n.r = o.r * Math.abs(sc);
+  if (o.t === 'rdim') n.ang = o.ang + rot;
+  if (o.t === 'text') { const m = f({ x: o.x, y: o.y }); n.x = m.x; n.y = m.y; n.h = o.h * Math.abs(sc); n.rot = (o.rot || 0) + rot; }
+  if (o.t === 'dim') n.off = (o.off || 0) * sc;
+  return n;
+}
+function pickObjAt(t, p, allowDwg) {
+  const [sx, sy] = tapXY(p); const h = hitTest(sx, sy);
+  if (h && h.obj != null) { t.oi = h.obj; t.src = S.objs[h.obj]; S.selObj = h.obj; return true; }
+  if (allowDwg) { const g = geomAt(sx, sy); if (g && g.dwg) { t.oi = -1; t.src = g.circle && g.closed ? { t: 'circle', c: { x: g.circle.x, y: g.circle.y }, r: g.circle.r } : { t: 'line', v: g.pts.map(q => ({ x: q.x, y: q.y })), closed: g.closed }; return true; } }
+  toast(h && h.pt ? 'للنقط استخدم «تحريك نقطة»' : allowDwg ? 'اضغط على عنصر' : 'اضغط على عنصر من اللي رسمته (عناصر اللوحة الأصلية تتنسخ بس)'); return false;
+}
+function endObj(t) { t.oi = null; t.src = null; t.picks = []; S.selObj = null; }
+function ghost(t, f, sc, rot) { if (t.src && f) { ctx.globalAlpha = 0.85; drawObj(xformObj(t.src, f, sc, rot), '#ffe14d'); ctx.globalAlpha = 1; } }
+const shift = (a, b) => q => ({ x: q.x + b.x - a.x, y: q.y + b.y - a.y });
+const rotF = (c, th) => q => { const dx = q.x - c.x, dy = q.y - c.y; return { x: c.x + dx * Math.cos(th) - dy * Math.sin(th), y: c.y + dx * Math.sin(th) + dy * Math.cos(th) }; };
+const sclF = (c, k) => q => ({ x: c.x + (q.x - c.x) * k, y: c.y + (q.y - c.y) * k });
+function mirF(a, b) { const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1; return q => { const t = ((q.x - a.x) * dx + (q.y - a.y) * dy) / L2; const px = a.x + t * dx, py = a.y + t * dy; return { x: 2 * px - q.x, y: 2 * py - q.y }; }; }
+TOOLS.moveo = {
+  prompt: t => t.src == null ? 'اضغط على العنصر اللي عايز تنقله' : !t.picks.length ? 'اختر نقطة الأساس' : 'اختر المكان الجديد',
+  pick(t, p) {
+    if (t.src == null) return void pickObjAt(t, p, false);
+    if (!t.picks.length) { t.picks.push(p); return; }
+    snapshot(); S.objs[t.oi] = xformObj(t.src, shift(t.picks[0], p)); endObj(t); changed(); toast('تم النقل');
+  },
+  draw(t) { if (t.picks.length && S.hover) { rubber(t.picks, S.hover); ghost(t, shift(t.picks[0], S.hover)); } markPicks(t.picks); }
+};
+TOOLS.copy = {
+  prompt: t => t.src == null ? 'اضغط على العنصر اللي عايز تنسخه (من رسوماتك أو من اللوحة)' : !t.picks.length ? 'اختر نقطة الأساس' : 'اختر مكان النسخة (تقدر تكرر)',
+  pick(t, p) {
+    if (t.src == null) return void pickObjAt(t, p, true);
+    if (!t.picks.length) { t.picks.push(p); return; }
+    snapshot(); S.objs.push(xformObj(t.src, shift(t.picks[0], p))); changed(); toast('تم النسخ — اختار مكان تاني أو «إنهاء»');
+  },
+  buttons: t => [t.src != null && { t: 'عنصر جديد', fn: () => { endObj(t); refreshTool(); } }],
+  draw(t) { if (t.picks.length && S.hover) { rubber(t.picks, S.hover); ghost(t, shift(t.picks[0], S.hover)); } markPicks(t.picks); }
+};
+TOOLS.rotate = {
+  prompt: t => t.src == null ? 'اضغط على العنصر اللي عايز تدوّره' : !t.picks.length ? 'اختر مركز الدوران' : 'حرّك لتحديد الزاوية واضغط، أو اكتب الزاوية',
+  pick(t, p) {
+    if (t.src == null) return void pickObjAt(t, p, false);
+    if (!t.picks.length) { t.picks.push(p); return; }
+    const c = t.picks[0]; rotDo(t, Math.atan2(p.y - c.y, p.x - c.x));
+  },
+  buttons: t => [t.picks.length && { t: 'اكتب الزاوية', pri: true, fn: async () => { const v = await form('زاوية التدوير', [{ k: 'a', label: 'بالدرجات (موجب = عكس عقارب الساعة)', type: 'num' }]); const a = parseFloat(v && v.a); if (!isNaN(a)) rotDo(t, a * U.RAD); refreshTool(); } }],
+  draw(t) { if (t.picks.length && S.hover) { const c = t.picks[0]; rubber(t.picks, S.hover); const th = Math.atan2(S.hover.y - c.y, S.hover.x - c.x); ghost(t, rotF(c, th), 1, th); } markPicks(t.picks); }
+};
+function rotDo(t, th) { snapshot(); S.objs[t.oi] = xformObj(t.src, rotF(t.picks[0], th), 1, th); endObj(t); changed(); toast('تم التدوير ' + fA(U.normAng(th))); }
+TOOLS.scale = {
+  prompt: t => t.src == null ? 'اضغط على العنصر اللي عايز تغيّر مقياسه' : !t.picks.length ? 'اختر نقطة الأساس' : '',
+  pick(t, p) {
+    if (t.src == null) return void pickObjAt(t, p, false);
+    t.picks.push(p); refreshTool();
+    form('معامل المقياس', [{ k: 'k', label: 'المعامل (2 = الضعف، 0.5 = النص)', type: 'num', value: '2' }]).then(v => {
+      const k = parseFloat(v && v.k); if (k > 0) { snapshot(); S.objs[t.oi] = xformObj(t.src, sclF(t.picks[0], k), k); changed(); toast('تم'); } endObj(t); refreshTool();
+    });
+  },
+  draw(t) { markPicks(t.picks); }
+};
+TOOLS.mirror = {
+  prompt: t => t.src == null ? 'اضغط على العنصر اللي عايز تعمله مرآة' : !t.picks.length ? 'اختر أول نقطة على خط المرآة' : 'اختر النقطة التانية على خط المرآة',
+  pick(t, p) {
+    if (t.src == null) return void pickObjAt(t, p, true);
+    if (!t.picks.length) { t.picks.push(p); return; }
+    const oi = t.oi; snapshot(); S.objs.push(xformObj(t.src, mirF(t.picks[0], p))); endObj(t); changed();
+    if (oi >= 0) showResult('مرآة', [['', 'تم عمل نسخة معكوسة']], [{ t: 'مسح الأصل', fn: () => { snapshot(); S.objs.splice(oi, 1); changed(); hideResult(); } }]);
+  },
+  draw(t) { if (t.picks.length && S.hover) { rubber(t.picks, S.hover); if (U.dist2(t.picks[0], S.hover) > 1e-9) ghost(t, mirF(t.picks[0], S.hover)); } markPicks(t.picks); }
+};
+
+// أدوات الطبقات
+function layPush() { if (!S.D) return false; (S.layHist = S.layHist || []).push(S.D.layers.map(l => l.visible)); if (S.layHist.length > 30) S.layHist.shift(); return true; }
+function layAt(p) { const [sx, sy] = tapXY(p); const [wx, wy] = s2w(sx, sy); const pi = S.D ? pickPoly(S.D, wx, wy, snapR() / S.view.s) : -1; return pi >= 0 ? S.D.polys[pi].L : -1; }
+TOOLS.layoff = {
+  prompt: () => 'اضغط على أي عنصر في اللوحة لإيقاف طبقته',
+  pick(t, p) { const L = layAt(p); if (L < 0) return toast('اضغط على عنصر من اللوحة'); layPush(); S.D.layers[L].visible = false; redraw(); saveProjectSoon(); toast('تم إيقاف ' + S.D.layers[L].name); }
+};
+TOOLS.layiso = {
+  prompt: () => 'اضغط على عنصر — هتفضل طبقته لوحدها ظاهرة',
+  pick(t, p) { const L = layAt(p); if (L < 0) return toast('اضغط على عنصر من اللوحة'); layPush(); S.D.layers.forEach((l, i) => l.visible = i === L); redraw(); saveProjectSoon(); toast('عزل ' + S.D.layers[L].name); setTool('select'); }
+};
+function layOn() { if (!layPush()) return toast('مفيش لوحة'); S.D.layers.forEach(l => l.visible = true); redraw(); saveProjectSoon(); toast('كل الطبقات ظاهرة'); }
+function layPrev() { const h = S.layHist && S.layHist.pop(); if (!h || !S.D) return toast('مفيش حالة سابقة'); S.D.layers.forEach((l, i) => l.visible = h[i] ?? l.visible); redraw(); saveProjectSoon(); }
+
+// ================= القوائم السفلية (زي برامج الكاد) =================
+const CATS = [
+  { k: 'select', ic: '👆', t: 'تحديد', tool: 'select' },
+  { k: 'draw', ic: '✏️', t: 'رسم', items: [['tool', 'seg', '╱', 'خط'], ['tool', 'line', '〰️', 'خط متعدد'], ['tool', 'rect', '▭', 'مستطيل'], ['tool', 'circle', '◯', 'دائرة'], ['tool', 'arc3', '◠', 'قوس'], ['tool', 'text', '🅰', 'نص'], ['tool', 'divide', '⋯', 'تقسيم'], ['tool', 'addpt', '➕', 'نقطة']] },
+  { k: 'edit', ic: '📝', t: 'تحرير', items: [['tool', 'offset', '⫽', 'إزاحة Offset'], ['tool', 'erase', '🗑️', 'حذف'], ['tool', 'copy', '⧉', 'نسخ'], ['tool', 'moveo', '✥', 'نقل'], ['tool', 'rotate', '⟳', 'تدوير'], ['tool', 'mirror', '⇋', 'مرآة'], ['tool', 'scale', '⤡', 'مقياس'], ['tool', 'move', '📍', 'تحريك نقطة'], ['act', 'undo', '↶', 'تراجع'], ['act', 'redo', '↷', 'إعادة']] },
+  { k: 'measure', ic: '📏', t: 'قياس', items: [['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
+  { k: 'dim', ic: '↔️', t: 'البعد', items: [['tool', 'dim', '↗', 'محاذاة'], ['tool', 'dimlin', '↔', 'خطي'], ['tool', 'dimang', '∡', 'زاوي'], ['tool', 'dimrad', '◔', 'نصف القطر'], ['tool', 'dimdia', '⌀', 'القطر']] },
+  { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'style', '🎨', 'شكل النقط']] },
+  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'gps', '📡', 'موقعي GPS'], ['tool', 'stake', '🎯', 'توقيع'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
+  { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'help', '❓', 'الدليل']] }
+];
+let openCat = null;
+function renderCats() {
+  $('#cats').innerHTML = CATS.map(c => `<button class="cat" data-cat="${c.k}"><b>${c.ic}</b>${c.t}</button>`).join('');
+  $('#cats').querySelectorAll('[data-cat]').forEach(b => b.onclick = () => {
+    const c = CATS.find(x => x.k === b.dataset.cat);
+    if (c.tool) { closePanel(); setTool(c.tool); return; }
+    if (openCat === c.k) return closePanel();
+    openCat = c.k; const pn = $('#panel');
+    pn.innerHTML = c.items.map(([kind, k, ic, t]) => `<button class="pit" ${kind === 'tool' ? `data-tool="${k}"` : `data-act="${k}"`}><b>${ic}</b><span>${t}</span></button>`).join('');
+    pn.hidden = false; catSync();
+  });
+  catSync();
+}
+function closePanel() { openCat = null; $('#panel').hidden = true; catSync(); }
+function catSync() {
+  const cur = S.tool && S.tool.name;
+  document.querySelectorAll('#cats .cat').forEach(b => {
+    const c = CATS.find(x => x.k === b.dataset.cat);
+    const has = c.tool ? cur === c.tool : (cur !== 'select' && c.items.some(i => i[0] === 'tool' && i[1] === cur));
+    b.classList.toggle('on', has || openCat === c.k);
+    if (c.k === 'survey') b.classList.toggle('gps-on', !!S.gps);
+  });
+  document.querySelectorAll('#panel [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === cur));
+  const pn = $('#panel'); if (pn) pn.style.bottom = ($('#cats').offsetHeight || 60) + 'px';
+}
+$('#panel').addEventListener('click', e => { if (e.target.closest('[data-tool],[data-act]')) setTimeout(closePanel, 0); });
+cv.addEventListener('pointerdown', () => { if (openCat) closePanel(); });
+
 // ================= التشغيل =================
 async function checkIncoming() { const f = await N.getPendingFile(); if (f) openAny(f); }
 async function init() {
-  applyTheme(); resize(); setTool('select'); snapBadge(); updateEmpty();
-  const pr = await ST.get('project');
-  if (pr && pr.points) { S.points = pr.points; S.objs = pr.objs || []; reindex(); }
-  const dr = await ST.get('drawing');
+  renderCats(); applyTheme(); resize(); setTool('select'); snapBadge(); updateEmpty();
+  $('#hmVer').textContent = 'v' + (window.APP_VERSION || '');
+  await loadPJ();
+  await migrateOld();
   const incoming = await N.getPendingFile();
+  showHome();
   document.documentElement.classList.add('q-ready');
-  if (dr && dr.bytes && !(incoming && /\.(dwg|dxf)$/i.test(incoming.name))) {
-    await loadDrawing({ name: dr.name, bytes: dr.bytes instanceof Uint8Array ? dr.bytes : new Uint8Array(dr.bytes) }, dr.kind, true);
-  }
-  zoomExtents(); updateEmpty();
   if (incoming) openAny(incoming);
   N.onFileOpened(checkIncoming);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkIncoming(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (S.pid) saveProject(false); }
+    else { checkIncoming(); if (S.set.awake) setAwake(true, true); }
+  });
+  window.addEventListener('pagehide', () => { if (S.pid) saveProject(false); });
+  if (S.set.awake) setAwake(true, true);
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch { }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { });
   setTimeout(() => UP.checkWeb(false, toast), 1500);
-  setTimeout(async () => { const u = await UP.apkUpdateAvailable(); if (u) { $('#apkDot').hidden = false; toast('🆕 يوجد تحديث جديد للتطبيق — من الإعدادات ⚙️', 4500); } }, 3000);
+  setTimeout(() => { if (PJ.some(p => p.kind === 'dwg')) warmup(); }, 2500);
+  setTimeout(async () => { const u = await UP.apkUpdateAvailable(); if (u) { $('#apkDot').hidden = false; $('#apkDot2').hidden = false; toast('🆕 يوجد تحديث جديد للتطبيق — من الإعدادات ⚙️', 4500); } }, 3000);
 }
-window.__masah = S; // للتشخيص
+
+// زرار الرجوع في الموبايل
+window.__masahBack = () => {
+  if (!$('#sheetWrap').hidden) { closeSheet(); return true; }
+  if (!$('#result').hidden) { hideResult(); return true; }
+  if (S.tool && S.tool.name !== 'select') { setTool('select'); return true; }
+  if (S.pid) { goHome(); return true; }
+  return false;
+};
+
+// ================= المشاريع =================
+let PJ = [];
+const toU8 = b => b instanceof Uint8Array ? b : new Uint8Array(b);
+async function loadPJ() { PJ = (await ST.get('projects')) || []; }
+function savePJ() { return ST.put('projects', PJ); }
+function pjMeta(id) { return id ? PJ.find(p => p.id === id) : null; }
+async function migrateOld() {
+  if (PJ.length) return;
+  const dr = await ST.get('drawing'), pr = await ST.get('project');
+  const hasPts = pr && ((pr.points || []).length || (pr.objs || []).length);
+  if (!(dr && dr.bytes) && !hasPts) return;
+  const id = await createProject(dr && dr.name ? dr.name.replace(/\.[^.]+$/, '') : 'مشروعي', dr && dr.bytes ? { name: dr.name, kind: dr.kind, bytes: toU8(dr.bytes) } : null);
+  if (pr) { await ST.put('proj:' + id, { points: pr.points || [], objs: pr.objs || [] }); const m = pjMeta(id); m.pts = (pr.points || []).length; m.objs = (pr.objs || []).length; await savePJ(); }
+  ST.del('drawing'); ST.del('project');
+}
+async function createProject(name, dw) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const m = { id, name: name || 'مشروع', dname: dw ? dw.name : '', kind: dw ? dw.kind : '', size: dw ? dw.bytes.length : 0, pts: 0, objs: 0, created: Date.now(), opened: Date.now() };
+  if (dw) await ST.put('dwg:' + id, { name: dw.name, kind: dw.kind, bytes: dw.bytes });
+  await ST.put('proj:' + id, { points: [], objs: [] });
+  PJ.unshift(m); await savePJ(); return id;
+}
+let projT;
+function saveProjectSoon() { if (!S.pid) return; clearTimeout(projT); projT = setTimeout(() => saveProject(false), 700); }
+async function saveProject(thumb) {
+  clearTimeout(projT);
+  const m = pjMeta(S.pid); if (!m) return;
+  const hidden = S.D ? S.D.layers.filter(l => !l.visible).map(l => l.name) : [];
+  await ST.put('proj:' + S.pid, { points: S.points, objs: S.objs, view: { ...S.view }, hidden, crs: S.crs || null, show: { ...S.show } });
+  m.pts = S.points.length; m.objs = S.objs.length; m.dname = S.dname || m.dname;
+  if (thumb) { const t = makeThumb(); if (t) m.thumb = t; }
+  await savePJ();
+}
+function makeThumb() {
+  try {
+    if (!S.D && !S.points.length) return null;
+    const c = document.createElement('canvas'); c.width = 200; c.height = 150; const g = c.getContext('2d');
+    const sc = Math.max(200 / cv.width, 150 / cv.height), w = cv.width * sc, h = cv.height * sc;
+    g.drawImage(cv, (200 - w) / 2, (150 - h) / 2, w, h); return c.toDataURL('image/jpeg', 0.7);
+  } catch { return null; }
+}
+function resetState() {
+  if (S.gps) gpsStop(true);
+  S.D = null; S.dname = ''; S.points = []; S.objs = []; S.undo = []; S.redo = []; S.crs = null; S.checkPts = null;
+  S.show = { drawing: true, pts: true, dots: true, lines: true, dims: true, areas: true, txt: true, dtext: true };
+  reindex(); hideResult(); setTool('select'); $('#fileName').textContent = '';
+}
+async function openProject(id) {
+  if (S.pid && S.pid !== id) await saveProject(true);
+  const m = pjMeta(id); if (!m) { toast('المشروع غير موجود'); return false; }
+  closeSheet(); hideHome(); resetState(); resize();
+  S.pid = id; m.opened = Date.now(); savePJ();
+  const pr = (await ST.get('proj:' + id)) || {};
+  S.points = pr.points || []; S.objs = pr.objs || []; S.crs = pr.crs || null; if (pr.show) Object.assign(S.show, pr.show); reindex();
+  $('#fileName').textContent = m.name;
+  let okD = !m.dname;
+  if (m.dname) {
+    const dw = await ST.get('dwg:' + id);
+    if (dw && dw.bytes) {
+      const cs = await ST.get('src:' + id);
+      okD = await loadDrawing({ name: dw.name, bytes: toU8(dw.bytes) }, dw.kind, true, cs && cs.v === SRCV ? cs.src : null);
+      if (okD && S.lastSrc) cacheSrc(id, S.lastSrc);
+      if (okD && pr.hidden && pr.hidden.length) { const h = new Set(pr.hidden); S.D.layers.forEach(l => { if (h.has(l.name)) l.visible = false; }); }
+    } else toast('ملف اللوحة مش موجود في المشروع');
+  }
+  if (pr.view && pr.view.s > 0 && isFinite(pr.view.cx)) S.view = { cx: pr.view.cx, cy: pr.view.cy, s: pr.view.s }; else zoomExtents();
+  updateEmpty(); redraw();
+  return okD;
+}
+async function openDrawingProject(f, kind) {
+  const same = PJ.find(p => p.dname === f.name && p.size === f.bytes.length);
+  if (same) {
+    const m = await menu('اللوحة دي مفتوحة قبل كده', [{ ic: '📂', t: 'افتح المشروع القديم: ' + U.esc(same.name), sub: `${same.pts || 0} نقطة • ${relTime(same.opened)}`, v: 'old' }, { ic: '🆕', t: 'مشروع جديد بنفس اللوحة', v: 'new' }]);
+    if (!m) return; if (m.v === 'old') return openProject(same.id);
+  }
+  const id = await createProject(f.name.replace(/\.[^.]+$/, ''), { name: f.name, kind, bytes: f.bytes });
+  const ok = await openProject(id);
+  if (!ok) { await deleteProject(id, true); goHome(); return; }
+  zoomTo(S.D.ext); toast(`تم فتح ${f.name} • ${S.D.polys.length.toLocaleString('en')} عنصر • ${S.D.layers.length} طبقة`);
+  saveProjectSoon();
+}
+const SRCV = 1;
+function cacheSrc(id, src) { S.lastSrc = null; setTimeout(() => ST.put('src:' + id, { v: SRCV, src }).catch(() => { }), 300); }
+async function attachDrawing(f, kind) {
+  const ok = await loadDrawing(f, kind, false); if (!ok) return;
+  if (S.lastSrc) cacheSrc(S.pid, S.lastSrc);
+  await ST.put('dwg:' + S.pid, { name: f.name, kind, bytes: f.bytes });
+  const m = pjMeta(S.pid); m.dname = f.name; m.kind = kind; m.size = f.bytes.length; saveProject(false);
+}
+async function deleteProject(id, silent) {
+  PJ = PJ.filter(p => p.id !== id); await savePJ(); await ST.del('dwg:' + id); await ST.del('proj:' + id); await ST.del('src:' + id);
+  if (!silent) { toast('تم حذف المشروع'); renderHome(); }
+}
+async function goHome() {
+  if (S.pid) { hideResult(); S.flash = null; render(); await saveProject(true); }
+  S.pid = null; resetState(); closeSheet(); showHome();
+}
+function showHome() { $('#home').hidden = false; renderHome(); }
+function hideHome() { $('#home').hidden = true; }
+function relTime(t) {
+  if (!t) return ''; const d = (Date.now() - t) / 1000;
+  if (d < 60) return 'دلوقتي'; if (d < 3600) return `من ${Math.round(d / 60)} دقيقة`; if (d < 86400) return `من ${Math.round(d / 3600)} ساعة`;
+  if (d < 172800) return 'امبارح'; if (d < 604800) return `من ${Math.round(d / 86400)} أيام`;
+  return new Date(t).toLocaleDateString('ar-EG');
+}
+function renderHome() {
+  const q = ($('#hmQ').value || '').trim().toLowerCase();
+  $('#hmQ').hidden = PJ.length < 6;
+  const L = [...PJ].sort((a, b) => (b.opened || 0) - (a.opened || 0)).filter(p => !q || (p.name + ' ' + p.dname).toLowerCase().includes(q));
+  $('#hmCount').textContent = PJ.length ? `(${PJ.length})` : '';
+  $('#hmList').innerHTML = L.length ? L.map(p => `<div class="pj" data-id="${p.id}">
+      <div class="th">${p.thumb ? `<img src="${p.thumb}" alt="">` : (p.dname ? '📐' : '📍')}</div>
+      <div class="pi"><b>${U.esc(p.name)}</b><small>${p.dname ? '📐 ' + U.esc(p.dname) : 'بدون لوحة'}</small><small>${p.pts || 0} نقطة${p.objs ? ' • ' + p.objs + ' قياس' : ''} • ${relTime(p.opened)}</small></div>
+      <button class="pm" data-more="${p.id}" aria-label="خيارات">⋮</button></div>`).join('')
+    : (PJ.length ? '<div class="hm-empty">مفيش نتائج</div>' : '<div class="hm-empty">لسه مفيش مشاريع.<br>افتح لوحة DWG أو اعمل مشروع نقط، وهيتحفظ هنا تلقائي<br>وتقدر ترجعله في أي وقت بنقطه وقياساته.</div>');
+  $('#hmList').querySelectorAll('.pj').forEach(el => el.onclick = e => { if (e.target.closest('[data-more]')) return; openProject(el.dataset.id); });
+  $('#hmList').querySelectorAll('[data-more]').forEach(b => b.onclick = () => projectMenu(b.dataset.more));
+  if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { $('#hmStore').textContent = `المساحة المستخدمة: ${(e.usage / 1048576).toFixed(1)} ميجا`; }).catch(() => { });
+}
+async function projectMenu(id) {
+  const p = pjMeta(id); if (!p) return;
+  const m = await menu(U.esc(p.name), [
+    { ic: '📂', t: 'فتح', v: 'open' }, { ic: '✏️', t: 'تغيير الاسم', v: 'ren' },
+    { ic: '📄', t: 'نسخة من المشروع', sub: 'بنفس اللوحة والنقط', v: 'dup' },
+    { ic: '🗑️', t: 'حذف المشروع', sub: 'اللوحة الأصلية على الموبايل مش هتتمسح', v: 'del' }]);
+  if (!m) return;
+  if (m.v === 'open') return openProject(id);
+  if (m.v === 'ren') { const v = await form('اسم المشروع', [{ k: 'n', label: 'الاسم', value: p.name }], 'حفظ'); if (v && v.n.trim()) { p.name = v.n.trim(); await savePJ(); renderHome(); } }
+  if (m.v === 'dup') {
+    const dw = await ST.get('dwg:' + id), pr = await ST.get('proj:' + id);
+    const nid = await createProject(p.name + ' (نسخة)', dw ? { name: dw.name, kind: dw.kind, bytes: toU8(dw.bytes) } : null);
+    await ST.put('proj:' + nid, pr || { points: [], objs: [] }); Object.assign(pjMeta(nid), { pts: p.pts, objs: p.objs, thumb: p.thumb }); await savePJ(); renderHome();
+  }
+  if (m.v === 'del' && await confirmBox(`حذف المشروع «${U.esc(p.name)}» بكل نقطه وقياساته؟`, 'حذف')) deleteProject(id);
+}
+$('#hmQ').oninput = renderHome;
+$('#home').addEventListener('click', async e => {
+  const b = e.target.closest('[data-home]'); if (!b) return;
+  const a = b.dataset.home;
+  if (a === 'new-dwg') { const f = await pickFile(); if (f) openAny(f); }
+  else if (a === 'new-pts') {
+    const d = new Date(); const v = await form('مشروع نقط جديد', [{ k: 'n', label: 'اسم المشروع', value: 'مشروع ' + d.toLocaleDateString('ar-EG') }], 'إنشاء');
+    if (!v) return; const id = await createProject(v.n.trim() || 'مشروع', null); await openProject(id); ptsMenu();
+  }
+  else if (a === 'open-json') { const f = await pickFile(); if (f) { if (fileKind(f) === 'json') loadProjectFile(f); else openAny(f); } }
+  else if (a === 'settings') settingsSheet();
+  else if (a === 'refresh') UP.checkWeb(true, toast);
+});
+
+// ================= النقط: قائمة واستخراج من اللوحة =================
+async function ptsMenu() {
+  const nd = S.D ? S.D.dots.length : 0;
+  const m = await menu('النقط', [
+    { ic: '📄', t: 'استيراد من ملف', sub: 'SDR من أي توتال • GSI • CSV • TXT', v: 'file' },
+    nd && { ic: '📐', t: `تحويل نقط اللوحة لنقط مساحة (${nd})`, sub: 'عشان تقدر تعدّلها وتصدّرها وتوقّعها', v: 'dots' },
+    { ic: '➕', t: 'إضافة نقطة بالإحداثيات', v: 'add' },
+    { ic: '📋', t: 'جدول النقط', v: 'tbl' },
+    { ic: '🎨', t: 'شكل ولون وحجم النقط', v: 'style' }
+  ].filter(Boolean));
+  if (!m) return;
+  if (m.v === 'file') { const f = await pickFile(); if (f) openAny(f); }
+  else if (m.v === 'dots') extractDots();
+  else if (m.v === 'add') addPointDialog(null);
+  else if (m.v === 'tbl') tableSheet();
+  else styleSheet();
+}
+async function extractDots() {
+  const D = S.D; if (!D) return;
+  const v = await form('تحويل نقط اللوحة', [
+    { k: 'vis', label: 'من الطبقات الظاهرة بس', type: 'checkbox', value: true },
+    { k: 'lbl', label: 'رقم النقطة من أقرب نص مكتوب جنبها', type: 'checkbox', value: true },
+    { k: 'max', label: 'أقصى بُعد للنص عن النقطة (متر)', type: 'num', value: '2' },
+    { k: 'hide', label: 'إخفاء نقط اللوحة بعد التحويل', type: 'checkbox', value: true }
+  ], 'تحويل');
+  if (!v) return;
+  const mx = parseFloat(v.max) || 2;
+  const dots = D.dots.filter(d => !v.vis || D.layers[d.L].visible);
+  if (!dots.length) return toast('مفيش نقط في الطبقات الظاهرة');
+  const label = new Array(dots.length).fill(null);
+  if (v.lbl) {
+    const cell = mx, key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell), grid = new Map();
+    D.texts.forEach((t, i) => { const s = cleanLbl(t.s); if (!s || (v.vis && !D.layers[t.L].visible)) return; const k = key(t.x, t.y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+    const cand = [];
+    dots.forEach((d, di) => {
+      const cx = Math.floor(d.x / cell), cy = Math.floor(d.y / cell);
+      for (let ix = cx - 1; ix <= cx + 1; ix++) for (let iy = cy - 1; iy <= cy + 1; iy++) for (const ti of grid.get(ix + ',' + iy) || []) {
+        const t = D.texts[ti]; const dd = Math.hypot(t.x - d.x, t.y - d.y); if (dd <= mx) cand.push([dd, di, ti]);
+      }
+    });
+    cand.sort((a, b) => a[0] - b[0]); const usedT = new Set();
+    for (const [, di, ti] of cand) { if (label[di] != null || usedT.has(ti)) continue; label[di] = cleanLbl(D.texts[ti].s); usedT.add(ti); }
+  }
+  snapshot(); let n = 0, skip = 0;
+  dots.forEach((d, i) => {
+    if (S.points.some(p => Math.abs(p.e - d.x) < 1e-4 && Math.abs(p.n - d.y) < 1e-4)) { skip++; return; }
+    let id = label[i]; if (id == null || S.ptMap.has(id)) id = nextId();
+    addPoint({ id, e: d.x, n: d.y, z: d.z || 0, code: D.layers[d.L].name, src: 'dwg' }); n++;
+  });
+  if (v.hide) S.show.dots = false;
+  changed(); toast(`تم تحويل ${n} نقطة` + (skip ? ` (${skip} موجودة قبل كده)` : ''));
+}
+function cleanLbl(s) { s = String(s || '').trim(); return /^[A-Za-z]{0,4}[-_]?\d{1,7}[A-Za-z]{0,2}$/.test(s) ? s : null; }
+
+// ================= شكل النقط =================
+const COLORS = ['#ff5a5f', '#ffd166', '#5ad17a', '#7fd1ff', '#c38bff', '#ff9f1c', '#ffffff', '#000000'];
+function styleSheet() {
+  const st = S.set;
+  const shapes = k => `<div class="shp" data-shape="${k}">${SHAPES.map(([v, g]) => `<button data-v="${v}" class="${st[k] === v ? 'on' : ''}">${g}</button>`).join('')}</div>`;
+  const colors = (k, autoTxt) => `<div class="sws" data-color="${k}"><button class="auto ${!st[k] ? 'on' : ''}" data-v="" title="${autoTxt}"></button>${COLORS.map(c => `<button data-v="${c}" style="background:${c}" class="${st[k] === c ? 'on' : ''}"></button>`).join('')}<input type="color" value="${st[k] || '#ff5a5f'}"></div>`;
+  const s = sheet('شكل النقط', `
+    <canvas id="stPrev"></canvas>
+    <div class="muted" style="margin:4px 0 6px"><b>نقط الرفع</b> (اللي استوردتها أو ضفتها)</div>
+    <div class="fld"><label>الشكل</label>${shapes('ptShape')}</div>
+    <div class="fld"><label>الحجم</label><div class="rng"><input type="range" min="2" max="24" step="1" data-r="ptSize" value="${st.ptSize}"><span>${st.ptSize}px</span></div></div>
+    <div class="fld"><label>اللون</label>${colors('ptColor', 'افتراضي')}</div>
+    <div class="fld"><label>لون الأرقام</label>${colors('lblColor', 'افتراضي')}</div>
+    <div class="fld"><label>حجم خط الأرقام</label><div class="rng"><input type="range" min="8" max="24" step="1" data-r="labelPx" value="${st.labelPx}"><span>${st.labelPx}px</span></div></div>
+    <label class="chk"><input type="checkbox" id="stCode" ${st.codeColors ? 'checked' : ''}> لون مختلف لكل كود (عمود، سور، ركن…)</label>
+    <div class="muted" style="margin:14px 0 6px"><b>نقط اللوحة</b> (POINT اللي جوه الـ DWG)</div>
+    <div class="fld"><label>الشكل</label>${shapes('dotShape')}</div>
+    <div class="fld"><label>الحجم</label><div class="seg" id="stUnit" style="margin-bottom:6px"><button data-v="px" class="${st.dotUnit !== 'm' ? 'on' : ''}">ثابت على الشاشة</button><button data-v="m" class="${st.dotUnit === 'm' ? 'on' : ''}">بالمتر (يكبر مع الزوم)</button></div>
+      <div class="rng"><input type="range" data-r="dotSize" value="${st.dotSize}"><span></span></div></div>
+    <div class="fld"><label>اللون</label>${colors('dotColor', 'لون الطبقة')}</div>
+    <div class="acts"><button class="btn" id="stReset">رجوع للافتراضي</button><button class="btn pri" data-close>تم</button></div>`);
+  const cvp = s.querySelector('#stPrev');
+  const prev = () => {
+    const r = cvp.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; cvp.width = r.width * dpr; cvp.height = r.height * dpr;
+    const g = cvp.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = st.light ? '#fff' : '#14181e'; g.fillRect(0, 0, r.width, r.height);
+    g.strokeStyle = st.light ? '#999' : '#3a4450'; g.lineWidth = 1; g.beginPath(); g.moveTo(10, 50); g.lineTo(r.width - 10, 22); g.stroke();
+    // نستخدم نفس دالة الرسم على كانفس المعاينة
+    const draw = (sh, x, y, rr, c) => drawMark(sh, x, y, rr, c, 1.5, g);
+    const ptc = st.ptColor || (st.light ? '#d00000' : '#ff5a5f');
+    [[r.width * 0.2, 44, '12'], [r.width * 0.42, 38, '13']].forEach(([x, y, id]) => {
+      draw(st.ptShape, x, y, st.ptSize, ptc); g.font = `${st.labelPx}px sans-serif`; g.fillStyle = st.lblColor || (st.light ? '#003a8c' : '#7fd1ff'); g.textBaseline = 'middle'; g.direction = 'ltr'; g.fillText(id, x + st.ptSize + 3, y - st.labelPx * 0.6);
+    });
+    const dr = st.dotUnit === 'm' ? Math.min(30, Math.max(1.2, st.dotSize / 2 * S.view.s)) : st.dotSize / 2;
+    [[r.width * 0.65, 32], [r.width * 0.85, 26]].forEach(([x, y]) => draw(st.dotShape, x, y, dr, st.dotColor || (st.light ? '#000' : '#fff')));
+  };
+  const unitRange = () => {
+    const i = s.querySelector('[data-r=dotSize]');
+    if (st.dotUnit === 'm') { i.min = 0.05; i.max = 3; i.step = 0.05; if (st.dotSize > 3) st.dotSize = 0.3; }
+    else { i.min = 2; i.max = 24; i.step = 1; if (st.dotSize < 2) st.dotSize = 6; }
+    i.value = st.dotSize; i.nextElementSibling.textContent = st.dotUnit === 'm' ? st.dotSize + 'م' : st.dotSize + 'px';
+  };
+  const apply = () => { saveSet(); redraw(); prev(); };
+  s.querySelectorAll('[data-shape]').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => { st[g.dataset.shape] = b.dataset.v; g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); apply(); }));
+  s.querySelectorAll('[data-color]').forEach(g => {
+    const k = g.dataset.color, mark = v => g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === v));
+    g.querySelectorAll('button').forEach(b => b.onclick = () => { st[k] = b.dataset.v; mark(b.dataset.v); apply(); });
+    g.querySelector('input').oninput = e => { st[k] = e.target.value; mark('#'); apply(); };
+  });
+  s.querySelectorAll('[data-r]').forEach(i => i.oninput = () => { const k = i.dataset.r; st[k] = +i.value; i.nextElementSibling.textContent = (k === 'dotSize' && st.dotUnit === 'm') ? i.value + 'م' : i.value + 'px'; apply(); });
+  s.querySelectorAll('#stUnit button').forEach(b => b.onclick = () => { st.dotUnit = b.dataset.v; s.querySelectorAll('#stUnit button').forEach(x => x.classList.toggle('on', x === b)); unitRange(); apply(); });
+  s.querySelector('#stCode').onchange = e => { st.codeColors = e.target.checked; apply(); };
+  s.querySelector('#stReset').onclick = () => { for (const k of ['ptShape', 'ptColor', 'lblColor', 'codeColors', 'dotShape', 'dotSize', 'dotColor', 'dotUnit', 'labelPx']) st[k] = DEF[k]; st.ptSize = 6; saveSet(); redraw(); styleSheet(); };
+  unitRange(); setTimeout(prev, 30);
+}
+
+// ================= شاشة منورة =================
+let wakeL = null;
+async function setAwake(on, silent) {
+  S.set.awake = !!on; saveSet();
+  if (await N.keepAwake(on)) { if (!silent) toast(on ? 'الشاشة هتفضل منورة' : 'تم'); return; }
+  try {
+    if (on && navigator.wakeLock) { wakeL = await navigator.wakeLock.request('screen'); if (!silent) toast('الشاشة هتفضل منورة'); }
+    else if (!on && wakeL) { await wakeL.release(); wakeL = null; }
+    else if (on && !silent) toast('حدّث التطبيق من ⚙️ عشان الميزة دي تشتغل');
+  } catch { if (on && !silent) toast('تعذر — حدّث التطبيق من ⚙️'); }
+}
+
+// ================= GPS =================
+function crsName() { const k = S.crs || (S.set.crs !== 'auto' ? S.set.crs : null); return k ? GEO.CRS[k].t : 'تلقائي (حسب مكان اللوحة)'; }
+async function crsMenu(why) {
+  const items = [{ ic: '✨', t: 'تلقائي', sub: 'يختار النظام اللي بيوقّع موقعك جوه اللوحة', v: 'auto' },
+    ...Object.entries(GEO.CRS).map(([k, c]) => ({ ic: (S.crs || S.set.crs) === k ? '✅' : '🌐', t: c.t, v: k }))];
+  const m = await menu(why || 'نظام إحداثيات اللوحة', items);
+  if (!m) return false;
+  S.set.crs = m.v; saveSet(); S.crs = m.v === 'auto' ? null : m.v; saveProjectSoon();
+  if (S.gps) { S.gps.warned = false; S.gps.first = true; if (S.gps.fix) onFix({ coords: { latitude: S.gps.fix.lat, longitude: S.gps.fix.lon, accuracy: S.gps.fix.acc, altitude: S.gps.fix.alt, heading: S.gps.fix.head }, timestamp: Date.now() }); }
+  return true;
+}
+function workExt() { return unionExt(S.D ? S.D.ext : null, ptsExt(S.points)); }
+function gpsStart() {
+  if (!navigator.geolocation) return toast('الجهاز ده مش بيدعم تحديد الموقع');
+  S.gps = { follow: true, first: true, fix: null, pos: null };
+  S.gps.watch = navigator.geolocation.watchPosition(onFix, onGpsErr, { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
+  catSync(); gpsBadge();
+}
+function gpsStop(silent) {
+  if (!S.gps) return; try { navigator.geolocation.clearWatch(S.gps.watch); } catch { }
+  S.gps = null; catSync(); $('#gpsBadge').hidden = true; redraw();
+  if (!silent) toast('تم إيقاف الـ GPS');
+}
+function onFix(p) {
+  const g = S.gps; if (!g) return; const c = p.coords;
+  g.fix = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, alt: c.altitude, head: c.heading, t: p.timestamp || Date.now() };
+  if (g.samples) g.samples.push({ ...g.fix });
+  let k = S.crs || (S.set.crs !== 'auto' ? S.set.crs : null);
+  if (!k) {
+    const ext = workExt();
+    k = ext ? GEO.guessCRS(c.latitude, c.longitude, ext) : null;
+    if (k) { S.crs = k; saveProjectSoon(); toast('📡 نظام الإحداثيات: ' + GEO.CRS[k].t, 3500); }
+    else {
+      g.pos = null; gpsBadge();
+      if (!g.warned) { g.warned = true; crsMenu(ext ? 'موقعك مش جوه حدود اللوحة — اختار نظام الإحداثيات (ولو اللوحة محلية الـ GPS مش هيطابق)' : 'اختار نظام الإحداثيات'); }
+      return;
+    }
+  }
+  g.pos = GEO.project(c.latitude, c.longitude, k); g.pos.z = c.altitude;
+  if (g.first || g.follow) {
+    if (g.first) { const want = Math.min(W, H) / 120; if (S.view.s < want * 0.3 || S.view.s > want * 20) S.view.s = want; }
+    S.view.cx = g.pos.e; S.view.cy = g.pos.n; g.first = false;
+  }
+  gpsBadge(); redraw();
+}
+function onGpsErr(e) {
+  if (e.code === 1) { gpsStop(true); sheet('مفيش إذن للموقع', `<p>التطبيق محتاج إذن الموقع عشان يعرض مكانك على اللوحة.</p><p class="muted">• لو مظهرلكش طلب إذن: حدّث التطبيق من ⚙️ الإعدادات (التحديث الجديد فيه إذن الموقع).<br>• أو من إعدادات الموبايل ← التطبيقات ← مساح DWG ← الأذونات ← الموقع ← السماح.<br>• وتأكد إن الـ GPS (الموقع) شغال في الموبايل.</p><div class="acts"><button class="btn pri" data-close>حسناً</button></div>`); }
+  else if (S.gps) { S.gps.err = e.code === 3 ? 'مستني إشارة GPS…' : 'الإشارة ضعيفة — جرّب في مكان مفتوح'; gpsBadge(); }
+}
+function gpsBadge() {
+  const g = S.gps, el = $('#gpsBadge'); if (!g) { el.hidden = true; return; }
+  el.hidden = false;
+  let h = '';
+  if (!g.fix) h = '📡 ' + (g.err || 'جاري تحديد موقعك…');
+  else if (!g.pos) h = `📡 ±${g.fix.acc.toFixed(0)}م • اختار نظام الإحداثيات`;
+  else h = `📡 <b>±${g.fix.acc < 10 ? g.fix.acc.toFixed(1) : g.fix.acc.toFixed(0)}م</b> • ${U.esc(GEO.CRS[S.crs || S.set.crs].t.split(' (')[0])}${g.follow ? ' • متابعة' : ''}`;
+  if (g.samples) h += `<br>⏺️ تسجيل نقطة… ${g.samples.length} قراءة`;
+  if (g.target && g.pos) {
+    const dE = g.target.x - g.pos.e, dN = g.target.y - g.pos.n, d = Math.hypot(dE, dN);
+    h += `<br>🎯 <b>${U.esc(g.target.id ?? '')}</b> باقي <b>${d < 100 ? d.toFixed(2) : d.toFixed(0)}م</b> • ${fA(U.azimuth({ x: g.pos.e, y: g.pos.n }, g.target))}<br>${dN >= 0 ? 'شمال' : 'جنوب'} ${Math.abs(dN).toFixed(2)} • ${dE >= 0 ? 'شرق' : 'غرب'} ${Math.abs(dE).toFixed(2)}`;
+  }
+  el.innerHTML = h;
+}
+$('#gpsBadge').onclick = () => gpsButton();
+function drawGps() {
+  const g = S.gps; if (!g || !g.pos) return;
+  const [x, y] = w2s(g.pos.e, g.pos.n);
+  if (g.target) { const [tx, ty] = w2s(g.target.x, g.target.y); ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.arc(tx, ty, 12, 0, U.PI2); ctx.stroke(); }
+  const ar = g.fix.acc * S.view.s;
+  if (ar > 9) { ctx.fillStyle = 'rgba(77,163,255,.15)'; ctx.strokeStyle = 'rgba(77,163,255,.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, Math.min(ar, 4000), 0, U.PI2); ctx.fill(); ctx.stroke(); }
+  if (g.fix.head != null && !isNaN(g.fix.head)) { const a = g.fix.head * U.RAD; ctx.fillStyle = 'rgba(77,163,255,.55)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 30, a - Math.PI / 2 - 0.45, a - Math.PI / 2 + 0.45); ctx.closePath(); ctx.fill(); }
+  ctx.fillStyle = '#1a73e8'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 8, 0, U.PI2); ctx.fill(); ctx.stroke();
+}
+async function gpsButton() {
+  if (!S.gps) return gpsStart();
+  const g = S.gps;
+  const m = await menu('📡 موقعي', [
+    { ic: '🎯', t: 'توسيط على موقعي', v: 'center' },
+    { ic: g.follow ? '⏸️' : '▶️', t: g.follow ? 'إيقاف المتابعة' : 'متابعة موقعي وأنا ماشي', sub: 'الخريطة تمشي معاك', v: 'follow' },
+    { ic: '⏺️', t: 'تسجيل نقطة في مكاني', sub: 'متوسط قراءات لدقة أحسن (دقة الموبايل 3-10م)', v: 'rec' },
+    { ic: '🧭', t: g.target ? 'تغيير نقطة التوجيه' : 'توجيه لنقطة', sub: 'يقولك فاضل كام متر وفي أنهي اتجاه', v: 'nav' },
+    g.target && { ic: '✖️', t: 'إلغاء التوجيه', v: 'unnav' },
+    { ic: '🌐', t: 'نظام الإحداثيات', sub: crsName(), v: 'crs' },
+    { ic: '⏹️', t: 'إيقاف الـ GPS', v: 'stop' }].filter(Boolean));
+  if (!m || !S.gps) return;
+  if (m.v === 'center') { if (g.pos) { S.view.cx = g.pos.e; S.view.cy = g.pos.n; redraw(); } else toast('لسه مفيش موقع'); }
+  else if (m.v === 'follow') { g.follow = !g.follow; gpsBadge(); if (g.follow && g.pos) { S.view.cx = g.pos.e; S.view.cy = g.pos.n; redraw(); } }
+  else if (m.v === 'rec') gpsRecord();
+  else if (m.v === 'nav') { const v = await form('توجيه لنقطة', [{ k: 'id', label: 'رقم النقطة (أو اضغط على نقطة من الجدول ← توجيه)', type: 'ltr' }], 'توجيه'); if (v) { const p = S.ptMap.get(v.id.trim()); if (!p) return toast('النقطة مش موجودة'); gpsGuide({ x: p.e, y: p.n, id: p.id }); } }
+  else if (m.v === 'unnav') { g.target = null; gpsBadge(); redraw(); }
+  else if (m.v === 'crs') crsMenu();
+  else gpsStop();
+}
+function gpsGuide(t) {
+  if (!S.gps) gpsStart();
+  S.gps.target = t; S.gps.follow = false; gpsBadge(); redraw();
+  toast('🧭 امشي ناحية الخط الأزرق — المسافة الباقية فوق');
+}
+async function gpsRecord() {
+  const g = S.gps; if (!g || !g.pos) return toast('استنى لما الموقع يظهر الأول');
+  g.samples = []; gpsBadge(); toast('اثبت مكانك… بنسجل 15 ثانية', 3000);
+  await new Promise(r => setTimeout(r, 15000));
+  if (!S.gps || !g.samples) return;
+  const sm = g.samples; g.samples = null; gpsBadge();
+  if (!sm.length) return toast('مفيش قراءات — جرّب تاني');
+  const w = sm.map(s => 1 / Math.max(1, s.acc) ** 2), sw = w.reduce((a, b) => a + b, 0);
+  const lat = sm.reduce((a, s, i) => a + s.lat * w[i], 0) / sw, lon = sm.reduce((a, s, i) => a + s.lon * w[i], 0) / sw;
+  const best = Math.min(...sm.map(s => s.acc));
+  const p = GEO.project(lat, lon, S.crs || S.set.crs);
+  const id = peekId();
+  const v = await form(`نقطة GPS (${sm.length} قراءة • أفضل دقة ±${best.toFixed(1)}م)`, [
+    { type: 'row', items: [{ k: 'id', label: 'رقم النقطة', value: id, type: 'ltr' }, { k: 'code', label: 'الكود', value: 'GPS' }] },
+    { type: 'row', items: [{ k: 'e', label: 'E', value: p.e.toFixed(3), type: 'num' }, { k: 'n', label: 'N', value: p.n.toFixed(3), type: 'num' }] }], 'إضافة');
+  if (!v) return;
+  snapshot(); const q = addPoint({ id: v.id || nextId(), e: parseFloat(v.e), n: parseFloat(v.n), z: 0, code: v.code, src: 'gps' });
+  const mm = /^(.*?)(\d+)$/.exec(q.id); if (mm) { S.set.prefix = mm[1]; S.set.nextId = +mm[2] + 1; saveSet(); }
+  changed(); toast('تمت إضافة النقطة ' + q.id);
+}
+
+// ================= التوقيع (Stakeout) =================
+TOOLS.stake = {
+  prompt: t => !t.st ? 'اختر نقطة المحطة (مكان الجهاز)' : !t.bs ? 'اختر نقطة الرجوع (Backsight)' : `اختر النقط اللي عايز توقّعها — اتحسب ${t.rows.length}`,
+  pick(t, p) {
+    if (!t.st) { t.st = p; t.rows = []; return; }
+    if (!t.bs) { if (U.dist2(t.st, p) < 1e-6) return toast('الرجوع لازم يكون غير المحطة'); t.bs = p; stakeHead(t); return; }
+    const r = stakeRow(t, p); t.rows.push(r); stakeShow(t, r);
+  },
+  buttons: t => [
+    t.rows && t.rows.length && { t: `الجدول (${t.rows.length})`, pri: true, fn: () => stakeTable(t) },
+    !t.st && { t: 'بأرقام النقط', pri: true, fn: () => stakeByIds(t) },
+    t.st && { t: 'محطة جديدة', fn: () => { t.st = t.bs = null; t.rows = []; hideResult(); refreshTool(); } }
+  ],
+  draw(t) {
+    if (t.st && t.bs) { strokePts([t.st, t.bs]); ctx.strokeStyle = '#7fd1ff'; ctx.lineWidth = 2; ctx.setLineDash([10, 6]); ctx.stroke(); ctx.setLineDash([]); }
+    if (t.rows) for (const r of t.rows) { strokePts([t.st, r]); ctx.strokeStyle = 'rgba(255,225,77,.75)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+    if (t.st && !t.bs) rubber([t.st], S.hover);
+    if (t.st) { const [x, y] = w2s(t.st.x, t.st.y); ctx.strokeStyle = '#7fd1ff'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x, y - 12); ctx.lineTo(x + 10, y + 7); ctx.lineTo(x - 10, y + 7); ctx.closePath(); ctx.stroke(); }
+    if (t.rows) markPicks(t.rows);
+  }
+};
+function stakeRow(t, p) {
+  const azb = U.azimuth(t.st, t.bs), az = U.azimuth(t.st, p);
+  const hasZ = p.z != null && t.st.z != null && !isNaN(p.z) && !isNaN(t.st.z);
+  return { id: p.pid ?? '', x: p.x, y: p.y, z: p.z, az, ha: U.normAng(az - azb), hd: U.dist2(t.st, p), dz: hasZ ? p.z - t.st.z : null };
+}
+function stakeHead(t) {
+  showResult('التوقيع — المحطة جاهزة', [['المحطة', t.st.pid ?? fmt(t.st.x) + ', ' + fmt(t.st.y)], ['الرجوع', t.bs.pid ?? '•'], ['انحراف الرجوع', fA(U.azimuth(t.st, t.bs))], ['مسافة الرجوع', fmt(U.dist2(t.st, t.bs))], ['على الجهاز', 'صفّر الزاوية (0°00\'00") على الرجوع']]);
+}
+function stakeShow(t, r) {
+  const rows = [['النقطة', r.id || '•'], ['الزاوية الأفقية (من الرجوع)', `<b>${fA(r.ha)}</b>`], ['المسافة الأفقية', `<b>${fmt(r.hd)}</b>`], ['الانحراف من الشمال', fA(r.az)]];
+  if (r.dz != null) rows.push(['فرق المنسوب عن المحطة', fmt(r.dz)]);
+  showResult('توقيع نقطة', rows, [{ t: `الجدول (${t.rows.length})`, pri: true, fn: () => stakeTable(t) }]);
+}
+function stakeCSV(t) {
+  const L = ['Point,E,N,Z,HA,HD,Azimuth,dZ'];
+  for (const r of t.rows) L.push([r.id, r.x.toFixed(3), r.y.toFixed(3), r.z != null && !isNaN(r.z) ? (+r.z).toFixed(3) : '', U.fmtAng(r.ha, S.set.ang), r.hd.toFixed(3), U.fmtAng(r.az, S.set.ang), r.dz != null ? r.dz.toFixed(3) : ''].join(','));
+  return `Station,${t.st.pid ?? ''},${t.st.x.toFixed(3)},${t.st.y.toFixed(3)}\r\nBacksight,${t.bs.pid ?? ''},${t.bs.x.toFixed(3)},${t.bs.y.toFixed(3)}\r\n` + L.join('\r\n');
+}
+function stakeTable(t) {
+  const s = sheet(`جدول التوقيع (${t.rows.length})`, `<div class="muted">المحطة ${U.esc(t.st.pid ?? '•')} • الرجوع ${U.esc(t.bs.pid ?? '•')} • صفّر على الرجوع</div>
+    <table class="tbl stbl"><thead><tr><th>نقطة</th><th>الزاوية</th><th>المسافة</th><th>ΔZ</th></tr></thead><tbody>${t.rows.map((r, i) => `<tr data-i="${i}"><td>${U.esc(r.id || '•')}</td><td class="n">${fA(r.ha)}</td><td class="n">${fmt(r.hd)}</td><td class="n">${r.dz != null ? r.dz.toFixed(2) : '—'}</td></tr>`).join('')}</tbody></table>
+    <div class="acts"><button class="btn bad" id="skClr">مسح الجدول</button><button class="btn" id="skCp">نسخ</button><button class="btn pri" id="skEx">تصدير CSV</button></div>`);
+  s.querySelector('#skEx').onclick = () => { closeSheet(); exportData(baseName() + '-stakeout.csv', stakeCSV(t), 'text/csv'); };
+  s.querySelector('#skCp').onclick = () => navigator.clipboard?.writeText(stakeCSV(t)).then(() => toast('تم النسخ')).catch(() => toast('تعذر النسخ'));
+  s.querySelector('#skClr').onclick = () => { t.rows = []; closeSheet(); refreshTool(); };
+  s.querySelectorAll('tr[data-i]').forEach(tr => tr.onclick = () => { const r = t.rows[+tr.dataset.i]; closeSheet(); stakeShow(t, r); S.view.cx = r.x; S.view.cy = r.y; redraw(); });
+}
+function parseIds(str) {
+  const out = [];
+  for (const part of String(str).split(/[\s,،]+/).filter(Boolean)) {
+    const m = /^(\D*)(\d+)-(\d+)$/.exec(part);
+    if (m) { const a = +m[2], b = +m[3]; for (let i = a; a <= b ? i <= b : i >= b; i += a <= b ? 1 : -1) out.push(m[1] + i); } else out.push(part);
+  }
+  return out;
+}
+async function stakeByIds(t) {
+  const v = await form('التوقيع بأرقام النقط', [{ type: 'row', items: [{ k: 'st', label: 'نقطة المحطة', type: 'ltr' }, { k: 'bs', label: 'نقطة الرجوع', type: 'ltr' }] }, { k: 'pts', label: 'النقط المطلوبة (مثال: 1-20, 25, 30)', type: 'ltr' }], 'حساب');
+  if (!v) return;
+  const g = id => { const p = S.ptMap.get(id.trim()); return p ? { x: p.e, y: p.n, z: p.z, pid: p.id } : null; };
+  const st = g(v.st), bs = g(v.bs); if (!st || !bs) return toast('نقطة المحطة أو الرجوع مش موجودة');
+  t.st = st; t.bs = bs; t.rows = []; const miss = [];
+  for (const id of parseIds(v.pts)) { const p = g(id); if (p) t.rows.push(stakeRow(t, p)); else miss.push(id); }
+  refreshTool(); if (miss.length) toast(`مش موجودة: ${miss.slice(0, 6).join(', ')}${miss.length > 6 ? '…' : ''}`);
+  if (t.rows.length) stakeTable(t); else stakeHead(t);
+}
+
+window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject }; // للتشخيص
 init();

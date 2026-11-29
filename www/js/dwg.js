@@ -71,3 +71,6 @@ function fromDb(db) {
   out.angDeg = deg;
   return out;
 }
+
+// تجهيز المحرك في الخلفية عشان فتح اللوحة يبقى أسرع
+export function warmup() { return loadLib().catch(() => { }); }

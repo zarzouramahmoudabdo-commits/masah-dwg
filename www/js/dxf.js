@@ -90,7 +90,7 @@ function toEnt(type, codes) {
   if (+g[67] === 1) e.inPaperSpace = true;
   switch (type) {
     case 'LINE': e.startPoint = P(g[10], g[20]); e.endPoint = P(g[11], g[21]); break;
-    case 'POINT': e.position = P(g[10], g[20]); break;
+    case 'POINT': e.position = { ...P(g[10], g[20]), z: +g[30] || 0 }; break;
     case 'CIRCLE': e.center = P(g[10], g[20]); e.radius = +g[40]; break;
     case 'ARC': e.center = P(g[10], g[20]); e.radius = +g[40]; e.startAngle = +g[50] || 0; e.endAngle = +g[51] || 0; break;
     case 'LWPOLYLINE': {

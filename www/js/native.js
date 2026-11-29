@@ -37,3 +37,7 @@ export async function saveFile(name, data, mime, mode = 'save') {
   return call(mode === 'share' ? 'shareFile' : 'saveFile', { name, data: b64, mime });
 }
 export function installApk(url) { return call('installApk', { url }); }
+export async function keepAwake(on) {
+  if (!hasPlugin()) return false;
+  try { const r = await call('keepAwake', { on: !!on }); return !!(r && r.ok); } catch { return false; }
+}

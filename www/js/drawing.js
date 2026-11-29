@@ -69,6 +69,8 @@ export function buildDrawing(src) {
 
   function emit(e, m, depth, blockCol, parentLayer) {
     if (!e || D.verts > MAX_VERTS) return;
+    // عناصر مخفية (Invisible) زي الأوتوكاد ما بيعرضهاش
+    if (e.invisible === true || e.invisible === 1 || e.isInvisible === true || e.visible === false || e.isVisible === false) return;
     let lname = e.layer ?? e.layerName;
     if (typeof lname === 'object' && lname) lname = lname.name;
     if ((lname === '0' || !lname) && parentLayer != null) lname = D.layers[parentLayer].name;
@@ -140,7 +142,7 @@ export function buildDrawing(src) {
       }
       case 'POINT': {
         const p = pt(e.position || e.point || e.location); if (!p) return;
-        const [X, Y] = tp(m, p[0], p[1]); D.dots.push({ L: li, c: col, x: X, y: Y }); snap(m, p[0], p[1], 'node', li);
+        const [X, Y] = tp(m, p[0], p[1]); const pp = e.position || e.point || e.location || {}; D.dots.push({ L: li, c: col, x: X, y: Y, z: +(pp.z ?? pp[2]) || 0 }); snap(m, p[0], p[1], 'node', li);
         break;
       }
       case 'SOLID': case 'TRACE': case '3DFACE': {
@@ -148,9 +150,13 @@ export function buildDrawing(src) {
         if (P.length >= 3) addPoly(li, col, P.flat(), true, m);
         break;
       }
+      case 'ATTDEF': return;
       case 'TEXT': case 'MTEXT': case 'ATTRIB': {
+        if (t === 'ATTRIB' || e._attr) { const af = e.flags ?? e.flag ?? e.attributeFlags ?? e._flag ?? 0; if ((af & 1) || e.isInvisible || e.invisible) return; }
         let s = e.text ?? e.value ?? e.contents ?? ''; if (typeof s !== 'string') s = String(s);
         s = cleanText(s); if (!s.trim()) return;
+        // بيانات مخزنة كنص (قوائم أرقام طويلة) — مش للعرض
+        if (s.length > 40 && /^[\d.,;:\s+\-eE]+$/.test(s)) return;
         const isM = t === 'MTEXT';
         let p = pt(isM ? (e.insertionPoint || e.startPoint) : e.startPoint || e.insertionPoint);
         let ax = 0, ay = 0;
@@ -199,7 +205,7 @@ export function buildDrawing(src) {
           const M = mul(m, mm);
           for (const be of B.entities) emit(be, M, depth + 1, col, li);
         }
-        if (e.attribs) for (const at of e.attribs) emit({ ...at, type: 'TEXT' }, m, depth + 1, col, li);
+        if (e.attribs) for (const at of e.attribs) emit({ ...at, type: 'TEXT', _attr: true }, m, depth + 1, col, li);
         break;
       }
       default: break;
@@ -249,6 +255,8 @@ export function buildDrawing(src) {
     D.ext = { x0: ix[lo], x1: ix[hi], y0: iy[lo], y1: iy[hi] };
     D.origin = { x: (D.ext.x0 + D.ext.x1) / 2, y: (D.ext.y0 + D.ext.y1) / 2 };
   }
+  // نصوص عملاقة بالنسبة للرسم (غالباً بيانات مخفية) — نشيلها
+  if (D.ext) { const sz = Math.max(D.ext.x1 - D.ext.x0, D.ext.y1 - D.ext.y0); if (sz > 0) D.texts = D.texts.filter(t => t.h < sz * 0.35); }
   for (const p of D.polys) { const a = p.p; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let k = 0; k < a.length; k += 2) { const x = a[k], y = a[k + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } p.bb = [x0, y0, x1, y1]; }
   buildPaths(D);
   buildIndex(D);
