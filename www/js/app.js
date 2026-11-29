@@ -706,9 +706,11 @@ function setTool(name) {
 function refreshTool() {
   const t = S.tool; const def = TOOLS[t.name];
   $('#prompt').hidden = false;
-  $('#promptTxt').textContent = def.prompt(t) || '';
+  const sel = t.name === 'select';
+  $('#promptTxt').textContent = sel ? '' : (def.prompt(t) || '');
   const btns = (def.buttons ? def.buttons(t) : []).filter(Boolean);
-  if (t.name !== 'select') btns.push({ t: 'إنهاء الأداة', fn: () => setTool('select') });
+  if (!sel) btns.push({ t: '✕ إنهاء', fn: () => setTool('select') });
+  $('#pTool').hidden = sel && !btns.length;
   const pb = $('#promptBtns'); pb.innerHTML = '';
   for (const b of btns) { const e = document.createElement('button'); e.className = 'btn sm' + (b.pri ? ' pri' : ''); e.textContent = b.t; e.onclick = b.fn; pb.appendChild(e); }
   redraw(); setTimeout(resize, 0);
@@ -885,7 +887,7 @@ cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.offsetX, e.offs
 cv.addEventListener('contextmenu', e => e.preventDefault());
 function showCoords(p) {
   if (!p) return;
-  $('#coords').textContent = `E ${fmt(p.x)}   N ${fmt(p.y)}` + (p.z != null && !isNaN(p.z) ? `   Z ${fmt(p.z)}` : '');
+  $('#coords').innerHTML = `<span>E</span>${fmt(p.x)}<span>N</span>${fmt(p.y)}` + (p.z != null && !isNaN(p.z) ? `<span>Z</span>${fmt(p.z)}` : '');
 }
 
 // ================= فتح الملفات =================
@@ -1341,7 +1343,7 @@ function snapSheet() {
   s.querySelectorAll('[data-m]').forEach(i => i.onchange = () => { S.set.snapModes = [...s.querySelectorAll('[data-m]:checked')].map(x => x.dataset.m); saveSet(); snapBadge(); });
 }
 function snapBadge() {
-  $('#snapBadge').textContent = S.set.snapOn ? '🧲 OSNAP' : 'OSNAP OFF';
+  const sb = $('#snapBadge'); sb.textContent = S.set.snapOn ? '🧲 OSNAP' : '🧲 OFF'; sb.classList.toggle('off', !S.set.snapOn);
   document.querySelector('[data-act=snap]')?.classList.toggle('off-snap', !S.set.snapOn);
 }
 function helpSheet() {
@@ -1732,7 +1734,6 @@ cv.addEventListener('pointerdown', () => { if (openCat) closePanel(); });
 async function checkIncoming() { const f = await N.getPendingFile(); if (f) openAny(f); }
 async function init() {
   renderCats(); applyTheme(); resize(); setTool('select'); snapBadge(); updateEmpty();
-  $('#hmVer').textContent = 'v' + (window.APP_VERSION || '');
   await loadPJ();
   await migrateOld();
   const incoming = await N.getPendingFile();
@@ -1843,7 +1844,7 @@ async function openDrawingProject(f, kind) {
   zoomTo(S.D.ext); toast(`تم فتح ${f.name} • ${S.D.polys.length.toLocaleString('en')} عنصر • ${S.D.layers.length} طبقة`);
   saveProjectSoon();
 }
-const SRCV = 1;
+const SRCV = 2;
 function cacheSrc(id, src) { S.lastSrc = null; setTimeout(() => ST.put('src:' + id, { v: SRCV, src }).catch(() => { }), 300); }
 async function attachDrawing(f, kind) {
   const ok = await loadDrawing(f, kind, false); if (!ok) return;

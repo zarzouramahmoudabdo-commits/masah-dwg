@@ -17,10 +17,8 @@ html.q-ready #splash{opacity:0;pointer-events:none}
 .dot{position:absolute;top:5px;left:6px;width:9px;height:9px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px var(--panel)}
 #stage{position:relative;flex:1;min-height:0;touch-action:none}
 #cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#coords{position:absolute;bottom:6px;left:8px;font:12px ui-monospace,monospace;background:rgba(20,24,30,.75);padding:3px 7px;border-radius:7px;color:#cfe;pointer-events:none}
 #fileName{position:absolute;top:6px;right:8px;font-size:11.5px;color:var(--mut);background:rgba(20,24,30,.7);padding:2px 8px;border-radius:7px;max-width:60%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;pointer-events:none}
 #fileName:empty{display:none}
-#snapBadge{position:absolute;bottom:6px;right:8px;font:11px ui-monospace,monospace;background:rgba(20,24,30,.75);padding:3px 7px;border-radius:7px;color:var(--acc);pointer-events:none}
 #zoomBtns{position:absolute;left:8px;top:8px;display:flex;flex-direction:column;gap:6px}
 #zoomBtns button{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:rgba(29,35,43,.9);font-size:20px}
 #empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--mut);text-align:center;padding:20px;pointer-events:none}
@@ -36,9 +34,6 @@ html.q-ready #splash{opacity:0;pointer-events:none}
 #result td{padding:3px 2px;border-bottom:1px solid #ffffff10}
 #result td:last-child{text-align:left;direction:ltr;font-family:ui-monospace,monospace;font-weight:600}
 #result .rb{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
-#prompt{flex:none;background:#1a3a36;border-top:1px solid #2a5a52;padding:6px 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-#promptTxt{flex:1;font-size:13.5px;min-width:140px}
-#promptBtns{display:flex;gap:6px;flex-wrap:wrap}
 #cmdbar{flex:none;display:flex;gap:6px;padding:6px;background:var(--panel);border-top:1px solid var(--line)}
 #cmd{flex:1;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:10px;padding:9px 10px;font:14px ui-monospace,monospace}
 #tools{flex:none;display:flex;overflow-x:auto;gap:2px;padding:4px 4px calc(4px + var(--safe-b));background:var(--panel);border-top:1px solid var(--line);scrollbar-width:none}
@@ -84,10 +79,10 @@ html.q-ready #splash{opacity:0;pointer-events:none}
 #toast{position:fixed;left:50%;bottom:calc(120px + var(--safe-b));transform:translateX(-50%);background:#0d1014ee;border:1px solid var(--line);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:200;opacity:0;pointer-events:none;transition:opacity .25s;max-width:90vw;text-align:center}
 #toast.on{opacity:1}
 html.light{--bg:#f3f5f7;--panel:#ffffff;--panel2:#eef1f4;--line:#d6dce2;--tx:#1a222b;--mut:#5f6b78}
-html.light #coords,html.light #snapBadge,html.light #fileName{background:rgba(255,255,255,.85);color:#123}
+html.light #fileName{background:rgba(255,255,255,.85);color:#123}
 html.light #zoomBtns button{background:rgba(255,255,255,.92)}
 html.light #result{background:rgba(255,255,255,.97)}
-html.light #prompt{background:#dff3ee;border-color:#a8d8cc}
+
 html.light .tool.on{color:#fff}
 #home{position:fixed;inset:0;z-index:40;background:var(--bg);overflow:auto;padding:calc(6px + var(--safe-t)) 14px calc(20px + var(--safe-b))}
 .hm-top{display:flex;align-items:center;gap:6px;margin:0 -6px 10px}
@@ -144,6 +139,18 @@ html.light #gpsBadge b{color:#05213d}
 .pit b{font-size:24px;font-weight:400;line-height:1.1}
 .pit.on{background:var(--acc2);border-color:var(--acc)}
 .pit:active{background:var(--panel)}
-#quick{display:flex;gap:4px}
-#quick button{width:36px;height:32px;border-radius:9px;border:1px solid #2a5a52;background:#0f2a27;font-size:17px}
-html.light #quick button{background:#fff;border-color:#a8d8cc}
+#prompt{flex:none;background:var(--panel);border-top:1px solid var(--line)}
+#pTool{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;background:#173a35;border-bottom:1px solid #2a5a52}
+#promptTxt{flex:1;min-width:150px;font-size:13.5px;font-weight:600;color:#e6fff9}
+#promptTxt:empty{display:none}
+#promptBtns{display:flex;gap:6px;flex-wrap:wrap}
+#pBar{display:flex;align-items:center;gap:6px;padding:5px 8px}
+.qb{flex:none;width:38px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);font-size:18px;line-height:1}
+.qb:active{background:var(--acc2)}
+#coords{flex:1;min-width:0;text-align:center;font:600 12.5px ui-monospace,monospace;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#coords span{color:var(--acc);margin:0 3px 0 8px}
+#coords span:first-child{margin-left:0}
+#snapBadge{flex:none;border:1px solid var(--line);background:var(--panel2);border-radius:10px;height:34px;padding:0 10px;font:600 11.5px ui-monospace,monospace;color:var(--acc)}
+#snapBadge.off{color:var(--mut);text-decoration:line-through}
+html.light #pTool{background:#dff3ee;border-color:#a8d8cc}
+html.light #promptTxt{color:#0d3d35}

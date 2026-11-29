@@ -20,7 +20,7 @@
 
 <section id="home" hidden>
   <div class="hm-top">
-    <div class="hm-logo"><svg viewBox="0 0 64 64" width="40" height="40"><rect x="2" y="2" width="60" height="60" rx="14" fill="#1d6f63"/><path d="M32 12v40M12 32h40" stroke="#fff" stroke-width="3"/><circle cx="32" cy="32" r="9" fill="none" stroke="#ffd166" stroke-width="3"/><path d="M14 50 32 18 50 50Z" fill="none" stroke="#9fe7d9" stroke-width="2.5"/></svg><div><b>مساح DWG</b><small id="hmVer"></small></div></div>
+    <div class="hm-logo"><svg viewBox="0 0 64 64" width="40" height="40"><rect x="2" y="2" width="60" height="60" rx="14" fill="#1d6f63"/><path d="M32 12v40M12 32h40" stroke="#fff" stroke-width="3"/><circle cx="32" cy="32" r="9" fill="none" stroke="#ffd166" stroke-width="3"/><path d="M14 50 32 18 50 50Z" fill="none" stroke="#9fe7d9" stroke-width="2.5"/></svg><div><b>مساح DWG</b><small>عرض اللوحات • إسقاط النقط • أدوات المساحة</small></div></div>
     <div class="grow"></div>
     <button class="tb" data-home="refresh" title="تحديث">🔄</button>
     <button class="tb" data-home="settings" title="إعدادات">⚙️<i id="apkDot2" class="dot" hidden></i></button>
@@ -49,9 +49,7 @@
 
 <main id="stage">
   <canvas id="cv"></canvas>
-  <div id="coords" dir="ltr">E —  N —</div>
   <div id="fileName"></div>
-  <div id="snapBadge" dir="ltr"></div>
   <div id="gpsBadge" hidden></div>
   <div id="zoomBtns">
     <button data-act="zoom-in">＋</button>
@@ -68,9 +66,16 @@
 </main>
 
 <div id="prompt" hidden>
-  <div id="quick"><button data-act="undo" title="تراجع">↶</button><button data-act="redo" title="إعادة">↷</button></div>
-  <div id="promptTxt"></div>
-  <div id="promptBtns"></div>
+  <div id="pTool" hidden>
+    <div id="promptTxt"></div>
+    <div id="promptBtns"></div>
+  </div>
+  <div id="pBar">
+    <button class="qb" data-act="undo" title="تراجع">↶</button>
+    <button class="qb" data-act="redo" title="إعادة">↷</button>
+    <div id="coords" dir="ltr"><span>E</span> —<span>N</span> —</div>
+    <button id="snapBadge" data-act="snap" dir="ltr"></button>
+  </div>
 </div>
 
 <div id="cmdbar" hidden>

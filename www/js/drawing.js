@@ -156,7 +156,7 @@ export function buildDrawing(src) {
         let s = e.text ?? e.value ?? e.contents ?? ''; if (typeof s !== 'string') s = String(s);
         s = cleanText(s); if (!s.trim()) return;
         // بيانات مخزنة كنص (قوائم أرقام طويلة) — مش للعرض
-        if (s.length > 40 && /^[\d.,;:\s+\-eE]+$/.test(s)) return;
+        if (junkText(s)) return;
         const isM = t === 'MTEXT';
         let p = pt(isM ? (e.insertionPoint || e.startPoint) : e.startPoint || e.insertionPoint);
         let ax = 0, ay = 0;
@@ -399,4 +399,15 @@ export function snapQuery(D, x, y, r, modes) {
 export function pickPoly(D, x, y, r) {
   const n = segsNear(D, x, y, r)[0];
   return n ? D.grid.SP[n.s] : -1;
+}
+
+// نص بيانات (قوائم أرقام مفصولة بفواصل) مش للعرض
+function junkText(s) {
+  if (s.length > 40 && /^[\d.,;:\s+\-eE]+$/.test(s)) return true;
+  const commas = (s.match(/[,;]/g) || []).length;
+  if (commas >= 4) {
+    const num = (s.match(/[\d.,;\s+\-]/g) || []).length;
+    if (num / s.length >= 0.8) return true;
+  }
+  return false;
 }

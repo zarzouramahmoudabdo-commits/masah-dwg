@@ -62,7 +62,27 @@ function fromDb(db) {
     const ms = arr(T.BLOCK_RECORD).find(b => /^\*model_space$/i.test(b.name || ''));
     if (ms) ents = arr(ms.entities);
   }
-  out.entities = ents.filter(e => e && !e.inPaperSpace && !e.isInPaperSpace && !e.paperSpace);
+  // استبعاد اللاي أوت (paper space) — نعرض الموديل بس
+  const hk = h => h == null ? '' : String(typeof h === 'object' ? (h.value ?? h.handle ?? h.ref ?? '') : h).replace(/^0x/i, '').replace(/^0+/, '').toUpperCase();
+  const brs = arr(T.BLOCK_RECORD || T.blockRecord);
+  const psH = new Set(), msH = new Set();
+  for (const b of brs) {
+    const nm = b && b.name || '';
+    const h = hk(b.handle ?? b.objectHandle ?? b.ownerHandle);
+    if (!h) continue;
+    if (/^\*model_space$/i.test(nm)) msH.add(h); else if (/^\*paper_space/i.test(nm)) psH.add(h);
+  }
+  const own = e => hk(e.ownerBlockRecordSoftId ?? e.ownerHandle ?? e.owner);
+  let list = ents.filter(e => e && !e.inPaperSpace && !e.isInPaperSpace && !e.paperSpace && e.isVisible !== false);
+  if (psH.size) list = list.filter(e => !psH.has(own(e)));
+  if (msH.size) {
+    const withOwn = list.filter(e => own(e));
+    if (withOwn.length > list.length * 0.8) {
+      const onlyMs = list.filter(e => msH.has(own(e)));
+      if (onlyMs.length >= Math.max(5, list.length * 0.2)) list = onlyMs;
+    }
+  }
+  out.entities = list;
   // كشف وحدة الزوايا
   let deg = false;
   for (const e of out.entities) {
