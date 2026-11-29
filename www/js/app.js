@@ -195,14 +195,48 @@ function pickAt(sx, sy) {
     if (best) return best;
   }
   if (S.set.snapOn) {
-    if (modes.has('end')) for (const o of S.objs) {
-      const refs = o.v ? o.v : [o.a, o.b, o.t === 'circle' ? o.c : null].filter(r => r && (r.p != null || r.x != null));
-      for (const rf of refs) { const q = res(rf); const d = Math.hypot(q.x - wx, q.y - wy); if (d < r && (!best || d < best.d)) best = { ...q, k: 'end', d }; }
+    // مقاطع رسوماتك (خطوط، أوفسيت، دواير...) القريبة من الإصبع
+    const mine = [];
+    for (const o of S.objs) {
+      if (modes.has('end')) {
+        const refs = o.v ? o.v : [o.a, o.b, o.t === 'circle' ? o.c : null].filter(r => r && (r.p != null || r.x != null));
+        for (const rf of refs) { const q = res(rf); if (!q) continue; const d = Math.hypot(q.x - wx, q.y - wy); if (d < r && (!best || d < best.d)) best = { ...q, k: o.t === 'circle' && rf === o.c ? 'cen' : 'end', d }; }
+      }
+      const g = objGeom(o); if (!g || g.pts.length < 2) continue;
+      const P = g.pts, n = g.closed ? P.length : P.length - 1;
+      for (let i = 0; i < n; i++) {
+        const A = P[i], B = P[(i + 1) % P.length];
+        const c = segClosest(A, B, wx, wy); const d = Math.hypot(c.x - wx, c.y - wy);
+        if (d <= r * 1.5) mine.push({ A, B, d, x: c.x, y: c.y, curve: !!g.circle });
+        if (modes.has('mid') && !g.circle) { const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, dm = Math.hypot(mx - wx, my - wy); if (dm < r && (!best || dm < best.d)) best = { x: mx, y: my, k: 'mid', d: dm }; }
+      }
     }
+    if (best && best.k === 'end') return best;
+    // تقاطع رسوماتك مع بعض ومع خطوط اللوحة
+    if (modes.has('int') && mine.length) {
+      const segs = mine.slice(0, 60);
+      if (S.D && S.show.drawing) { const GS = S.D.grid && S.D.grid.S; if (GS) for (const nr of segsNear(S.D, wx, wy, r * 1.5).slice(0, 80)) { const k = nr.s * 4; segs.push({ A: { x: GS[k], y: GS[k + 1] }, B: { x: GS[k + 2], y: GS[k + 3] }, dw: true }); } }
+      for (let i = 0; i < mine.length && i < 60; i++) for (let j = i + 1; j < segs.length; j++) {
+        const q = segX(segs[i].A, segs[i].B, segs[j].A, segs[j].B); if (!q) continue;
+        const d = Math.hypot(q.x - wx, q.y - wy);
+        if (d < r && (!best || best.k !== 'int' || d < best.d)) best = { x: q.x, y: q.y, k: 'int', d };
+      }
+    }
+    if (best && (best.k === 'int' || best.k === 'cen')) return best;
+    if (S.D && S.show.drawing) { const s2 = snapQuery(S.D, wx, wy, r, modes); if (s2 && (!best || s2.k !== 'near' || s2.d < best.d)) return s2; }
     if (best) return best;
-    if (S.D && S.show.drawing) { const s = snapQuery(S.D, wx, wy, r, modes); if (s) return s; }
+    if (modes.has('near') && mine.length) { mine.sort((a, b) => a.d - b.d); if (mine[0].d <= r) return { x: mine[0].x, y: mine[0].y, k: 'near', d: mine[0].d }; }
   }
   return { x: wx, y: wy, k: null };
+}
+
+function segClosest(A, B, x, y) { const dx = B.x - A.x, dy = B.y - A.y, L = dx * dx + dy * dy; let t = L ? ((x - A.x) * dx + (y - A.y) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); return { x: A.x + t * dx, y: A.y + t * dy }; }
+function segX(A, B, C, D) {
+  const r1x = B.x - A.x, r1y = B.y - A.y, r2x = D.x - C.x, r2y = D.y - C.y, den = r1x * r2y - r1y * r2x;
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((C.x - A.x) * r2y - (C.y - A.y) * r2x) / den, u = ((C.x - A.x) * r1y - (C.y - A.y) * r1x) / den;
+  const e = 1e-9; if (t < -e || t > 1 + e || u < -e || u > 1 + e) return null;
+  return { x: A.x + t * r1x, y: A.y + t * r1y };
 }
 
 // ================= الرسم =================
@@ -2220,5 +2254,5 @@ async function stakeByIds(t) {
   if (t.rows.length) stakeTable(t); else stakeHead(t);
 }
 
-window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject }; // للتشخيص
+window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s }; // للتشخيص
 init();

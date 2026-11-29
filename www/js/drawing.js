@@ -338,10 +338,11 @@ function buildIndex(D) {
 }
 
 function cellsAround(G, x, y, r) {
-  const i0 = Math.floor((x - r - G.x0) / G.cs), i1 = Math.floor((x + r - G.x0) / G.cs);
-  const j0 = Math.floor((y - r - G.y0) / G.cs), j1 = Math.floor((y + r - G.y0) / G.cs);
+  const cl = v => Math.max(-1, Math.min(257, v));
+  const i0 = cl(Math.floor((x - r - G.x0) / G.cs)), i1 = cl(Math.floor((x + r - G.x0) / G.cs));
+  const j0 = cl(Math.floor((y - r - G.y0) / G.cs)), j1 = cl(Math.floor((y + r - G.y0) / G.cs));
   const out = [];
-  if ((i1 - i0 + 1) * (j1 - j0 + 1) > 2500) return null;
+  if ((i1 - i0 + 1) * (j1 - j0 + 1) > 20000) return null;
   for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) out.push(i * 100003 + j);
   return out;
 }
