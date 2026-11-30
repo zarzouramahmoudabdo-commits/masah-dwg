@@ -10,7 +10,10 @@ import * as UP from './update.js';
 import * as GEO from './geo.js';
 
 const $ = s => document.querySelector(s);
-const cv = $('#cv'); const ctx = cv.getContext('2d');
+const cv = $('#cv'); let ctx = cv.getContext('2d');
+// طبقة مخزنة للرسم الثابت (اللوحة والنقط والقياسات) عشان حركة المؤشر والتحريك يبقوا خفاف
+const BUF = { c: document.createElement('canvas'), ok: false, v: null, ms: 0 }; BUF.g = BUF.c.getContext('2d');
+let needBase = true;
 const DEF = {
   dec: 3, ang: 'dms', csv: 'PNEZD', showIds: true, showZ: false, showCode: false, ptSize: 5, light: false,
   aim: true, snapOn: true, snapModes: ['pnt', 'end', 'mid', 'cen', 'int', 'node', 'ins', 'quad', 'near'],
@@ -36,7 +39,14 @@ const fA = r => U.fmtAng(r, S.set.ang);
 let toastT;
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
 function busy(on, txt) { $('#busy').hidden = !on; if (txt) $('#busyTxt').textContent = txt; }
-function redraw() { if (!dirty) { dirty = true; requestAnimationFrame(render); } }
+function redraw() { needBase = true; S._fast = false; if (!dirty) { dirty = true; requestAnimationFrame(render); } }
+// تحديث المؤشر/الأداة بس فوق الرسم المخزن
+function redrawOv() { if (!dirty) { dirty = true; requestAnimationFrame(render); } }
+// تحريك وتكبير سريع بالصورة المخزنة، والرسم الكامل بعد ما الإصبع يقف
+function redrawView() {
+  if (BUF.ok && BUF.ms > 18) { S._fast = true; clearTimeout(S._ft); S._ft = setTimeout(() => { S._fast = false; redraw(); }, 160); if (!dirty) { dirty = true; requestAnimationFrame(render); } }
+  else redraw();
+}
 
 function sheet(title, html, onMount) {
   const w = $('#sheetWrap'), s = $('#sheet');
@@ -142,7 +152,7 @@ function zoomExtents() {
 }
 function zoomAt(sx, sy, f) {
   const [wx, wy] = s2w(sx, sy); S.view.s *= f;
-  S.view.cx = wx - (sx - W / 2) / S.view.s; S.view.cy = wy + (sy - H / 2) / S.view.s; redraw();
+  S.view.cx = wx - (sx - W / 2) / S.view.s; S.view.cy = wy + (sy - H / 2) / S.view.s; redrawView();
 }
 
 // ================= المراجع والنقط =================
@@ -243,6 +253,29 @@ function segX(A, B, C, D) {
 // ================= الرسم =================
 function render() {
   dirty = false;
+  const V = S.view, light = S.set.light;
+  const main = ctx;
+  if (S._fast && BUF.ok) {
+    const B = BUF.v, k = V.s / B.s, hw = W / 2, hh = H / 2;
+    const tx = hw + (B.cx - V.cx) * V.s - hw * k, ty = hh - (B.cy - V.cy) * V.s - hh * k;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = light ? '#ffffff' : '#14181e'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(k, 0, 0, k, tx * DPR, ty * DPR); ctx.drawImage(BUF.c, 0, 0);
+  } else {
+    const key = `${V.cx},${V.s},${V.cy},${W},${H},${DPR}`;
+    if (needBase || !BUF.ok || BUF.key !== key) {
+      if (BUF.c.width !== cv.width || BUF.c.height !== cv.height) { BUF.c.width = cv.width; BUF.c.height = cv.height; }
+      const t0 = performance.now(); ctx = BUF.g;
+      try { renderBase(); } finally { ctx = main; }
+      BUF.ms = performance.now() - t0; BUF.ok = true; BUF.key = key; BUF.v = { cx: V.cx, cy: V.cy, s: V.s }; needBase = false;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(BUF.c, 0, 0);
+  }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawTool();
+  drawGps();
+  drawSnap();
+}
+function renderBase() {
   const light = S.set.light;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = light ? '#ffffff' : '#14181e'; ctx.fillRect(0, 0, W, H);
@@ -289,9 +322,6 @@ function render() {
   }
   drawObjs(adj);
   if (S.show.pts) drawPoints();
-  drawTool();
-  drawGps();
-  drawSnap();
 }
 
 // أشكال علامات النقط
@@ -878,14 +908,14 @@ cv.addEventListener('pointermove', e => {
   if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x, y });
   const isPick = S.tool && S.tool.name !== 'select';
   if (!G || !ptrs.size) { // ماوس بدون ضغط
-    if (e.pointerType === 'mouse') { S.lastPtr = 'mouse'; S.hover = isPick ? pickAt(x, y) : null; showCoords(S.hover || { x: s2w(x, y)[0], y: s2w(x, y)[1] }); redraw(); }
+    if (e.pointerType === 'mouse') { S.lastPtr = 'mouse'; S.hover = isPick ? pickAt(x, y) : null; showCoords(S.hover || { x: s2w(x, y)[0], y: s2w(x, y)[1] }); redrawOv(); }
     return;
   }
   if (G.type === 'pinch' && ptrs.size >= 2) {
     const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const v0 = G.v0; const s = v0.s * (d / (G.d0 || 1));
     const wx = v0.cx + (G.m0.x - W / 2) / v0.s, wy = v0.cy - (G.m0.y - H / 2) / v0.s;
-    S.view.s = s; S.view.cx = wx - (m.x - W / 2) / s; S.view.cy = wy + (m.y - H / 2) / s; redraw(); return;
+    S.view.s = s; S.view.cx = wx - (m.x - W / 2) / s; S.view.cy = wy + (m.y - H / 2) / s; redrawView(); return;
   }
   if (G.type === 'pan' || (G.type === 'single')) {
     const mv = Math.hypot(x - G.x0, y - G.y0);
@@ -894,12 +924,12 @@ cv.addEventListener('pointermove', e => {
     if (G.type === 'single' && isPick && !G.mouse) {
       if (G.moved || Date.now() - G.t0 > 250) {
         const off = S.set.aim ? 70 : 0; S.aim = { x, y: y - off, finger: [x, y] };
-        S.hover = pickAt(x, y - off); showCoords(S.hover); redraw();
+        S.hover = pickAt(x, y - off); showCoords(S.hover); redrawOv();
       }
       return;
     }
-    if (G.type === 'single' && isPick && G.mouse) { S.hover = pickAt(x, y); showCoords(S.hover); redraw(); return; }
-    if (G.moved) { NAV.userPan = Date.now(); S.view.cx -= (x - G.lx) / S.view.s; S.view.cy += (y - G.ly) / S.view.s; redraw(); }
+    if (G.type === 'single' && isPick && G.mouse) { S.hover = pickAt(x, y); showCoords(S.hover); redrawOv(); return; }
+    if (G.moved) { NAV.userPan = Date.now(); S.view.cx -= (x - G.lx) / S.view.s; S.view.cy += (y - G.ly) / S.view.s; redrawView(); }
     G.lx = x; G.ly = y;
   }
 });
