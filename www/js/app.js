@@ -899,7 +899,7 @@ cv.addEventListener('pointermove', e => {
       return;
     }
     if (G.type === 'single' && isPick && G.mouse) { S.hover = pickAt(x, y); showCoords(S.hover); redraw(); return; }
-    if (G.moved) { S.view.cx -= (x - G.lx) / S.view.s; S.view.cy += (y - G.ly) / S.view.s; redraw(); }
+    if (G.moved) { NAV.userPan = Date.now(); S.view.cx -= (x - G.lx) / S.view.s; S.view.cy += (y - G.ly) / S.view.s; redraw(); }
     G.lx = x; G.ly = y;
   }
 });
@@ -1338,10 +1338,9 @@ async function loadProjectFile(f) {
 
 // ================= الإعدادات =================
 async function settingsSheet() {
-  const upd = await UP.apkUpdateAvailable();
-  const inst = UP.installedBuild();
+  const upd = null;
   const s = sheet('الإعدادات', `
-    ${upd ? `<div class="menu" style="margin-bottom:10px"><button id="apkUp" style="border-color:var(--bad)">🆕 <span>تحديث التطبيق متاح (بناء ${upd.n})<small>اضغط للتنزيل والتثبيت</small></span></button></div>` : ''}
+    <div id="apkUpBox"></div>${upd ? `<div class="menu" style="margin-bottom:10px"><button id="apkUp" style="border-color:var(--bad)">🆕 <span>تحديث التطبيق متاح (بناء ${upd.n})<small>اضغط للتنزيل والتثبيت</small></span></button></div>` : ''}
     <div class="row2">
       <div class="fld"><label>عدد العلامات العشرية</label><select data-k="dec">${[0, 1, 2, 3, 4].map(n => `<option ${S.set.dec == n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="fld"><label>صيغة الزوايا</label><select data-k="ang"><option value="dms" ${S.set.ang === 'dms' ? 'selected' : ''}>درجات دقائق ثواني</option><option value="deg" ${S.set.ang === 'deg' ? 'selected' : ''}>درجات عشرية</option><option value="gon" ${S.set.ang === 'gon' ? 'selected' : ''}>جراد</option></select></div>
@@ -1355,13 +1354,17 @@ async function settingsSheet() {
     <div class="menu" style="margin-top:12px">
       <button id="stStyle">🎨 <span>شكل ولون وحجم النقط<small>نقط اللوحة ونقط الرفع</small></span></button>
       <button id="stCrs">🌐 <span>نظام إحداثيات الـ GPS<small>${U.esc(crsName())}</small></span></button>
-      <button id="stWeb">🔄 <span>التحقق من تحديث المحتوى<small>الإصدار ${U.esc(window.APP_VERSION)}</small></span></button>
-      <button id="stApk">📦 <span>التحقق من تحديث التطبيق (APK)<small>${inst ? 'البناء المثبت: ' + inst.n : 'نسخة الويب'}</small></span></button>
+      <button id="stWeb">🔄 <span>التحقق من تحديث المحتوى</span></button>
+      <button id="stApk">📦 <span>التحقق من تحديث التطبيق (APK)</span></button>
       ${S.pid ? `<button id="stNew">🧹 <span>مسح نقط ورسومات المشروع<small>اللوحة تفضل موجودة</small></span></button>
       <button id="stClose">🏠 <span>الرجوع لقائمة المشاريع</span></button>` : ''}
       <button id="stHelp">❓ <span>دليل الأوامر</span></button>
     </div>
-    <p class="muted" style="text-align:center;margin-top:14px">مساح DWG • تم عمل التطبيق بواسطة Mahmoud A Zarzoura</p>`);
+    <p class="muted" style="text-align:center;margin-top:14px">تم عمل التطبيق بواسطة Mahmoud A Zarzoura</p>`);
+  // فحص تحديث الـ APK في الخلفية من غير ما نأخر فتح الإعدادات
+  UP.apkUpdateAvailable().then(u => { const box = s.querySelector('#apkUpBox'); if (!u || !box || !box.isConnected) return;
+    box.innerHTML = `<div class="menu" style="margin-bottom:10px"><button id="apkUp" style="border-color:var(--bad)">🆕 <span>تحديث التطبيق متاح (بناء ${u.n})<small>اضغط للتنزيل والتثبيت</small></span></button></div>`;
+    box.querySelector('#apkUp').onclick = () => UP.doInstallApk(u.url, toast); }).catch(() => { });
   s.querySelectorAll('[data-k]').forEach(i => i.onchange = () => {
     const k = i.dataset.k; let v = i.type === 'checkbox' ? i.checked : i.value;
     if (['dec', 'labelPx', 'ptSize', 'nextId'].includes(k)) v = +v || 0;
@@ -1451,6 +1454,7 @@ document.addEventListener('click', async e => {
   else if (a === 'style') styleSheet();
   else if (a === 'help') helpSheet();
   else if (a === 'crsconv') crsConvert();
+  else if (a === 'gpsnav') navMenu();
   else if (a === 'backup') backupAll();
   else if (a === 'restore') { const f = await pickFile(); if (f) loadProjectFile(f); }
   else if (a === 'gps') gpsButton();
@@ -1745,7 +1749,7 @@ const CATS = [
   { k: 'measure', ic: '📏', t: 'قياس', items: [['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
   { k: 'dim', ic: '↔️', t: 'البعد', items: [['tool', 'dim', '↗', 'محاذاة'], ['tool', 'dimlin', '↔', 'خطي'], ['tool', 'dimang', '∡', 'زاوي'], ['tool', 'dimrad', '◔', 'نصف القطر'], ['tool', 'dimdia', '⌀', 'القطر']] },
   { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'style', '🎨', 'شكل النقط']] },
-  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'gps', '📡', 'موقعي GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '🎯', 'توقيع'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['tool', 'vol', '⛰️', 'حفر وردم'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
+  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['tool', 'vol', '⛰️', 'حفر وردم'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
   { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'backup', '🛟', 'نسخة احتياطية'], ['act', 'help', '❓', 'الدليل']] }
 ];
 let openCat = null;
@@ -1804,6 +1808,7 @@ async function init() {
 window.__masahBack = () => {
   if (!$('#sheetWrap').hidden) { closeSheet(); return true; }
   if (!$('#result').hidden) { hideResult(); return true; }
+  if ($('#navCard') && !$('#navCard').hidden) { navClose(); return true; }
   if (S.tool && S.tool.name !== 'select') { setTool('select'); return true; }
   if (S.pid) { goHome(); return true; }
   return false;
@@ -2324,6 +2329,111 @@ async function restoreBackup(j) {
   renderHome(); toast(`تم استرجاع ${n} مشروع${skip ? ` • ${skip} موجودين أصلاً` : ''}`, 4000);
 }
 
+
+// ================= شاشة التوقيع بالـ GPS =================
+const NAV = { head: null, src: '', last: 0, arrived: false, userPan: 0 };
+function compassStart() {
+  if (NAV.on) return; NAV.on = true;
+  const h = e => {
+    let hd = null;
+    if (e.webkitCompassHeading != null) hd = e.webkitCompassHeading;
+    else if (e.absolute && e.alpha != null) hd = 360 - e.alpha;
+    if (hd == null) return;
+    const so = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    NAV.head = (hd + so + 360) % 360; NAV.src = 'compass'; NAV.t = Date.now();
+    if (Date.now() - NAV.last > 120) { NAV.last = Date.now(); navUpdate(); }
+  };
+  if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', h);
+  else window.addEventListener('deviceorientation', h);
+}
+async function navMenu() {
+  const m = await menu('🎯 توقيع بالـ GPS', [
+    { ic: '⌨️', t: 'إدخال إحداثي يدوي', sub: 'تكتب E و N', v: 'man' },
+    { ic: '📍', t: 'نقطة من المشروع', sub: 'برقم النقطة', v: 'id' },
+    { ic: '👆', t: 'اختار مكان من اللوحة', sub: 'تدوس على نقطة أو تقاطع', v: 'tap' },
+    S.gps && S.gps.target && { ic: '✖️', t: 'إلغاء التوجيه', v: 'off' }].filter(Boolean));
+  if (!m) return;
+  if (m.v === 'man') {
+    const v = await form('إحداثي التوقيع', [{ type: 'row', items: [{ k: 'e', label: 'E شرقي', type: 'num', value: S.set.navE || '' }, { k: 'n', label: 'N شمالي', type: 'num', value: S.set.navN || '' }] }, { k: 'nm', label: 'اسم (اختياري)', type: 'text' }, { k: 'add', label: 'أضفها كنقطة في المشروع', type: 'checkbox', value: false }], 'ابدأ التوجيه');
+    if (!v) return; const e = parseFloat(v.e), n = parseFloat(v.n); if (isNaN(e) || isNaN(n)) return toast('اكتب E و N');
+    S.set.navE = v.e; S.set.navN = v.n; saveSet();
+    let id = (v.nm || '').trim() || 'إحداثي';
+    if (v.add) { snapshot(); id = (v.nm || '').trim() || nextId(); S.points.push({ id, e, n, z: 0, code: 'STAKE', src: 'يدوي' }); reindex(); changed(); }
+    gpsGuide({ x: e, y: n, id });
+  } else if (m.v === 'id') {
+    const v = await form('نقطة التوقيع', [{ k: 'id', label: 'رقم النقطة', type: 'ltr' }], 'ابدأ التوجيه'); if (!v) return;
+    const p = S.ptMap.get(v.id.trim()); if (!p) return toast('النقطة مش موجودة'); gpsGuide({ x: p.e, y: p.n, id: p.id });
+  } else if (m.v === 'tap') setTool('navpick');
+  else navClose();
+}
+TOOLS.navpick = {
+  prompt: () => 'اضغط على المكان اللي عايز توقّعه (بيلقط النقط والتقاطعات)',
+  pick(t, p) { const pt = S.points.find(q => Math.abs(q.e - p.x) < 1e-6 && Math.abs(q.n - p.y) < 1e-6); setTool('select'); gpsGuide({ x: p.x, y: p.y, id: pt ? pt.id : (p.k ? 'نقطة ملقوطة' : 'نقطة من اللوحة') }); },
+  draw() { }
+};
+function navOpen() {
+  compassStart();
+  let el = $('#navCard');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'navCard';
+    el.innerHTML = `<div class="nv-top"><div class="nv-t" id="nvT"></div><button id="nvX" title="إغلاق">✕</button></div>
+      <div class="nv-mid"><div class="nv-arr" id="nvArr"><svg viewBox="0 0 100 100"><path d="M50 6 L80 86 L50 70 L20 86 Z"/></svg></div>
+      <div class="nv-info"><div class="nv-d" id="nvD">—</div><div class="nv-dir" id="nvDir"></div><div class="nv-acc" id="nvAcc"></div></div></div>
+      <div class="nv-btns"><button id="nvFit">🗺️ أنا والهدف</button><button id="nvRec">⏺ سجّل هنا</button><button id="nvNext">التالية ⏭</button></div>`;
+    $('#stage').appendChild(el);
+    el.querySelector('#nvX').onclick = navClose;
+    el.querySelector('#nvFit').onclick = () => { NAV.userPan = 0; navFit(true); };
+    el.querySelector('#nvRec').onclick = () => gpsRecord();
+    el.querySelector('#nvNext').onclick = navNext;
+  }
+  el.hidden = false; NAV.arrived = false; NAV.userPan = 0; navUpdate(); navFit(true);
+}
+function navClose() { const el = $('#navCard'); if (el) el.hidden = true; if (S.gps) { S.gps.target = null; gpsBadge(); } redraw(); }
+function navNext() {
+  const t = S.gps && S.gps.target; if (!t || t.line) return;
+  const ids = S.points.map(p => p.id); let i = ids.indexOf(t.id);
+  const p = S.points[i >= 0 ? i + 1 : 0]; if (!p) return toast('مفيش نقطة بعدها');
+  gpsGuide({ x: p.e, y: p.n, id: p.id });
+}
+// الخريطة تبيّن موقعي والهدف مع بعض
+function navFit(force) {
+  const g = S.gps; if (!g || !g.target || !g.pos) return;
+  if (!force && (NAV.userPan && Date.now() - NAV.userPan < 15000)) return;
+  const T = g.target.line ? lineInfo(g).foot : { x: g.target.x, y: g.target.y };
+  const card = $('#navCard'), ch = card && !card.hidden ? card.offsetHeight + 20 : 0;
+  const dx = Math.abs(T.x - g.pos.e), dy = Math.abs(T.y - g.pos.n), m = Math.max(4, (g.fix && g.fix.acc) || 4);
+  const s = Math.min((W - 80) / (dx + 2 * m), (H - ch - 80) / (dy + 2 * m));
+  S.view.s = Math.min(Math.max(s, 0.02), 400); S.view.cx = (T.x + g.pos.e) / 2; S.view.cy = (T.y + g.pos.n) / 2 - ch / 2 / S.view.s;
+  redraw();
+}
+function navUpdate() {
+  const el = $('#navCard'), g = S.gps; if (!el || el.hidden || !g || !g.target) return;
+  const t = g.target; $('#gpsBadge').hidden = true;
+  $('#nvT').innerHTML = t.line ? `🛤️ ${U.esc(t.id || 'خط')}` : `🎯 ${U.esc(t.id || '')} <small dir="ltr">E ${fmt(t.x)}  N ${fmt(t.y)}</small>`;
+  if (!g.pos) { $('#nvD').textContent = '…'; $('#nvDir').textContent = g.err || 'مستني إشارة GPS'; $('#nvAcc').textContent = ''; return; }
+  // اتجاه الحركة لو مفيش بوصلة
+  if (NAV.src !== 'compass' || Date.now() - (NAV.t || 0) > 5000) { if (g.fix && g.fix.head != null && !isNaN(g.fix.head)) { NAV.head = g.fix.head; NAV.src = 'gps'; } }
+  let T, dist, extra = '';
+  if (t.line) { const li = lineInfo(g); T = li.foot; dist = li.d; extra = `${li.side} • من البداية ${fmt(li.s)} م`; }
+  else { T = { x: t.x, y: t.y }; dist = Math.hypot(T.x - g.pos.e, T.y - g.pos.n); }
+  const dE = T.x - g.pos.e, dN = T.y - g.pos.n, brg = (Math.atan2(dE, dN) * 180 / Math.PI + 360) % 360;
+  const acc = g.fix ? g.fix.acc : 0, hd = NAV.head;
+  const rot = hd != null ? brg - hd : brg;
+  $('#nvArr').style.transform = `rotate(${rot}deg)`;
+  $('#nvArr').classList.toggle('north', hd == null);
+  $('#nvD').textContent = dist < 100 ? dist.toFixed(2) + ' م' : dist < 10000 ? dist.toFixed(0) + ' م' : (dist / 1000).toFixed(2) + ' كم';
+  let dir;
+  if (hd != null) { const a = (rot) * Math.PI / 180, fw = dist * Math.cos(a), rt = dist * Math.sin(a); dir = `${fw >= 0 ? '⬆ قدّام' : '⬇ ورا'} ${Math.abs(fw).toFixed(2)} م  •  ${rt >= 0 ? '➡ يمين' : '⬅ شمال'} ${Math.abs(rt).toFixed(2)} م`; }
+  else dir = `${dE >= 0 ? 'شرق' : 'غرب'} ${Math.abs(dE).toFixed(2)} م  •  ${dN >= 0 ? 'شمال' : 'جنوب'} ${Math.abs(dN).toFixed(2)} م`;
+  $('#nvDir').textContent = dir + (extra ? '\n' + extra : '');
+  $('#nvAcc').textContent = `دقة الـ GPS ±${acc.toFixed(1)} م • ${hd == null ? 'السهم بيشاور على الشمال للأعلى (مفيش بوصلة)' : NAV.src === 'compass' ? 'بالبوصلة — امسك الموبايل مفرود' : 'باتجاه مشيك'}`;
+  const near = dist <= Math.max(0.5, Math.min(acc, 3));
+  el.classList.toggle('ok', near);
+  if (near && !NAV.arrived) { NAV.arrived = true; try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch { } $('#nvD').textContent += ' ✓ وصلت'; }
+  if (!near && dist > Math.max(2, acc) * 1.5) NAV.arrived = false;
+  if (near) $('#nvD').textContent = $('#nvD').textContent.replace(/( ✓ وصلت)?$/, ' ✓ وصلت');
+}
+
 // ================= المشاريع =================
 let PJ = [];
 const toU8 = b => b instanceof Uint8Array ? b : new Uint8Array(b);
@@ -2442,7 +2552,6 @@ function renderHome() {
     : (PJ.length ? '<div class="hm-empty">مفيش نتائج</div>' : '<div class="hm-empty">لسه مفيش مشاريع.<br>افتح لوحة DWG أو اعمل مشروع نقط، وهيتحفظ هنا تلقائي<br>وتقدر ترجعله في أي وقت بنقطه وقياساته.</div>');
   $('#hmList').querySelectorAll('.pj').forEach(el => el.onclick = e => { if (e.target.closest('[data-more]')) return; openProject(el.dataset.id); });
   $('#hmList').querySelectorAll('[data-more]').forEach(b => b.onclick = () => projectMenu(b.dataset.more));
-  if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { $('#hmStore').textContent = `المساحة المستخدمة: ${(e.usage / 1048576).toFixed(1)} ميجا`; }).catch(() => { });
 }
 async function projectMenu(id) {
   const p = pjMeta(id); if (!p) return;
@@ -2641,13 +2750,14 @@ function onFix(p) {
     if (g.first) { const want = Math.min(W, H) / 120; if (S.view.s < want * 0.3 || S.view.s > want * 20) S.view.s = want; }
     S.view.cx = g.pos.e; S.view.cy = g.pos.n; g.first = false;
   }
-  gpsBadge(); redraw();
+  gpsBadge(); if (g.target) navFit(); redraw();
 }
 function onGpsErr(e) {
   if (e.code === 1) { gpsStop(true); sheet('مفيش إذن للموقع', `<p>التطبيق محتاج إذن الموقع عشان يعرض مكانك على اللوحة.</p><p class="muted">• لو مظهرلكش طلب إذن: حدّث التطبيق من ⚙️ الإعدادات (التحديث الجديد فيه إذن الموقع).<br>• أو من إعدادات الموبايل ← التطبيقات ← مساح DWG ← الأذونات ← الموقع ← السماح.<br>• وتأكد إن الـ GPS (الموقع) شغال في الموبايل.</p><div class="acts"><button class="btn pri" data-close>حسناً</button></div>`); }
   else if (S.gps) { S.gps.err = e.code === 3 ? 'مستني إشارة GPS…' : 'الإشارة ضعيفة — جرّب في مكان مفتوح'; gpsBadge(); }
 }
 function gpsBadge() {
+  setTimeout(navUpdate, 0);
   const g = S.gps, el = $('#gpsBadge'); if (!g) { el.hidden = true; return; }
   el.hidden = false;
   let h = '';
@@ -2682,7 +2792,7 @@ async function gpsButton() {
     { ic: '🎯', t: 'توسيط على موقعي', v: 'center' },
     { ic: g.follow ? '⏸️' : '▶️', t: g.follow ? 'إيقاف المتابعة' : 'متابعة موقعي وأنا ماشي', sub: 'الخريطة تمشي معاك', v: 'follow' },
     { ic: '⏺️', t: 'تسجيل نقطة في مكاني', sub: 'متوسط قراءات لدقة أحسن (دقة الموبايل 3-10م)', v: 'rec' },
-    { ic: '🧭', t: g.target ? 'تغيير نقطة التوجيه' : 'توجيه لنقطة', sub: 'يقولك فاضل كام متر وفي أنهي اتجاه', v: 'nav' },
+    { ic: '🎯', t: g.target ? 'تغيير نقطة التوقيع' : 'توقيع / توجيه لإحداثي', sub: 'إحداثي يدوي أو نقطة أو من اللوحة', v: 'nav' },
     g.target && { ic: '✖️', t: 'إلغاء التوجيه', v: 'unnav' },
     { ic: '🌐', t: 'نظام الإحداثيات', sub: crsName(), v: 'crs' },
     { ic: '⏹️', t: 'إيقاف الـ GPS', v: 'stop' }].filter(Boolean));
@@ -2690,15 +2800,14 @@ async function gpsButton() {
   if (m.v === 'center') { if (g.pos) { S.view.cx = g.pos.e; S.view.cy = g.pos.n; redraw(); } else toast('لسه مفيش موقع'); }
   else if (m.v === 'follow') { g.follow = !g.follow; gpsBadge(); if (g.follow && g.pos) { S.view.cx = g.pos.e; S.view.cy = g.pos.n; redraw(); } }
   else if (m.v === 'rec') gpsRecord();
-  else if (m.v === 'nav') { const v = await form('توجيه لنقطة', [{ k: 'id', label: 'رقم النقطة (أو اضغط على نقطة من الجدول ← توجيه)', type: 'ltr' }], 'توجيه'); if (v) { const p = S.ptMap.get(v.id.trim()); if (!p) return toast('النقطة مش موجودة'); gpsGuide({ x: p.e, y: p.n, id: p.id }); } }
-  else if (m.v === 'unnav') { g.target = null; gpsBadge(); redraw(); }
+  else if (m.v === 'nav') navMenu();
+  else if (m.v === 'unnav') navClose();
   else if (m.v === 'crs') crsMenu();
   else gpsStop();
 }
 function gpsGuide(t) {
   if (!S.gps) gpsStart();
-  S.gps.target = t; S.gps.follow = false; gpsBadge(); redraw();
-  toast('🧭 امشي ناحية الخط الأزرق — المسافة الباقية فوق');
+  S.gps.target = t; S.gps.follow = false; gpsBadge(); navOpen(); redraw();
 }
 async function gpsRecord() {
   const g = S.gps; if (!g || !g.pos) return toast('استنى لما الموقع يظهر الأول');

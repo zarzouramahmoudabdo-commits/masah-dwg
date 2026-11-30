@@ -158,3 +158,23 @@ html.light #promptTxt{color:#0d3d35}
 .hm-bk button{flex:1;border:1px solid var(--line);background:var(--panel2);border-radius:12px;padding:10px 6px;font-size:13px}
 .phs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
 .phs img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+#navCard{position:absolute;left:8px;right:8px;bottom:8px;z-index:6;background:rgba(20,26,32,.96);border:2px solid #2a5a52;border-radius:18px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#navCard.ok{border-color:#2fd27a;background:rgba(14,48,32,.97)}
+.nv-top{display:flex;align-items:center;gap:8px}
+.nv-t{flex:1;font-weight:700;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nv-t small{color:var(--mut);font-weight:500;margin-inline-start:6px;font-family:ui-monospace,monospace}
+#nvX{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);font-size:16px}
+.nv-mid{display:flex;align-items:center;gap:12px;margin:6px 0}
+.nv-arr{flex:none;width:92px;height:92px;transition:transform .25s}
+.nv-arr svg{width:100%;height:100%;fill:#4da3ff;filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))}
+#navCard.ok .nv-arr svg{fill:#2fd27a}
+.nv-arr.north svg{fill:#f5b942}
+.nv-info{flex:1;min-width:0}
+.nv-d{font:800 34px/1.1 ui-monospace,monospace;color:#fff;direction:ltr;text-align:right}
+#navCard.ok .nv-d{color:#2fd27a}
+.nv-dir{font-size:14px;font-weight:600;margin-top:4px;white-space:pre-line;color:#e6fff9}
+.nv-acc{font-size:11.5px;color:var(--mut);margin-top:3px}
+.nv-btns{display:flex;gap:6px}
+.nv-btns button{flex:1;border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:9px 4px;font-size:13px}
+html.light #navCard{background:rgba(255,255,255,.97);border-color:#a8d8cc}
+html.light .nv-d{color:#123} html.light .nv-dir{color:#0d3d35}
