@@ -294,7 +294,7 @@ function renderBase() {
       if (!D.layers[g.L].visible) continue;
       ctx.strokeStyle = adj(g.c); ctx.beginPath();
       for (const p of g.items) {
-        if (p.gone) continue;
+        if (p.gone || p.fh) continue;
         const b = p.bb; if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) continue;
         if (b[2] - b[0] < minSz && b[3] - b[1] < minSz) continue;
         const a = p.p, n = a.length; let px = hw + (a[0] - cx) * s, py = hh - (a[1] - cy) * s; let pen = false;
@@ -319,7 +319,7 @@ function renderBase() {
       // تجميع النقط حسب اللون في مسار واحد (أسرع بكتير في اللوح الكبيرة)
       const s0 = V.s, hw = W / 2, hh = H / 2, cx0 = V.cx, cy0 = V.cy, vis = [];
       for (const d of D.dots) {
-        if (!D.layers[d.L].visible) continue; const x = hw + (d.x - cx0) * s0, y = hh - (d.y - cy0) * s0;
+        if (d.fh || !D.layers[d.L].visible) continue; const x = hw + (d.x - cx0) * s0, y = hh - (d.y - cy0) * s0;
         if (x < -r || y < -r || x > W + r || y > H + r) continue; vis.push(d, x, y);
       }
       const n = vis.length / 3;
@@ -359,7 +359,7 @@ function drawTexts(D, adj) {
   const s = S.view.s; ctx.textBaseline = 'alphabetic'; ctx.direction = 'ltr'; let lastC = null, lastF = null;
   for (const t of D.texts) {
     const hp = t.h * s; if (hp < 3.5 || hp > 3000) continue;
-    if (!D.layers[t.L].visible) continue;
+    if (t.fh || !D.layers[t.L].visible) continue;
     const [x, y] = w2s(t.x, t.y);
     const R = hp * Math.max(4, t.s.length) * 0.8;
     if (x < -R || y < -R || x > W + R || y > H + R) continue;
@@ -1781,7 +1781,7 @@ TOOLS.layiso = {
   prompt: () => 'اضغط على عنصر — هتفضل طبقته لوحدها ظاهرة',
   pick(t, p) { const L = layAt(p); if (L < 0) return toast('اضغط على عنصر من اللوحة'); layPush(); S.D.layers.forEach((l, i) => l.visible = i === L); redraw(); saveProjectSoon(); toast('عزل ' + S.D.layers[L].name); setTool('select'); }
 };
-function layOn() { if (!layPush()) return toast('مفيش لوحة'); S.D.layers.forEach(l => l.visible = true); redraw(); saveProjectSoon(); toast('كل الطبقات ظاهرة'); }
+function layOn() { if (!layPush()) return toast('مفيش لوحة'); clearFilt(); S.D.layers.forEach(l => l.visible = true); redraw(); saveProjectSoon(); toast('كل الطبقات ظاهرة'); }
 function layPrev() { const h = S.layHist && S.layHist.pop(); if (!h || !S.D) return toast('مفيش حالة سابقة'); S.D.layers.forEach((l, i) => l.visible = h[i] ?? l.visible); redraw(); saveProjectSoon(); }
 
 // ================= القوائم السفلية (زي برامج الكاد) =================
@@ -2486,7 +2486,7 @@ function buildAxes() {
   const t0 = performance.now();
   // دواير المحاور
   const circ = [];
-  D.polys.forEach((q, i) => { if (q.meta && q.meta.circle && q.meta.circle > 0.05) { const a = q.p, n = a.length / 2; let x = 0, y = 0; for (let k = 0; k < a.length; k += 2) { x += a[k]; y += a[k + 1]; } circ.push({ i, x: x / n, y: y / n, r: q.meta.circle }); } });
+  const smallC = []; D.polys.forEach((q, i) => { if (q.meta && q.meta.circle && q.meta.circle <= 0.05) { const a = q.p, n = a.length / 2; let x = 0, y = 0; for (let k = 0; k < a.length; k += 2) { x += a[k]; y += a[k + 1]; } smallC.push({ i, x: x / n, y: y / n, r: q.meta.circle }); return; } if (q.meta && q.meta.circle && q.meta.circle > 0.05) { const a = q.p, n = a.length / 2; let x = 0, y = 0; for (let k = 0; k < a.length; k += 2) { x += a[k]; y += a[k + 1]; } circ.push({ i, x: x / n, y: y / n, r: q.meta.circle }); } });
   const cs = Math.max(1, ...circ.slice(0, 1).map(c => c.r * 4)); const cg = new Map(); const ck = (x, y) => Math.floor(x / cs) * 2097152 + Math.floor(y / cs);
   for (const c of circ) { const k = ck(c.x, c.y); let a = cg.get(k); if (!a) cg.set(k, a = []); a.push(c); }
   const near = (x, y, f) => { const i0 = Math.floor(x / cs), j0 = Math.floor(y / cs); for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const c of cg.get(i * 2097152 + j) || []) f(c); };
@@ -2524,7 +2524,7 @@ function buildAxes() {
     for (let x = Math.floor(a.bb[0] / gc); x <= Math.floor(a.bb[2] / gc); x++) for (let y = Math.floor(a.bb[1] / gc); y <= Math.floor(a.bb[3] / gc); y++) { const k = x * 2097152 + y; let l = hg.get(k); if (!l) hg.set(k, l = []); l.push(i); } });
   for (const l of hg.values()) for (let x = 0; x < l.length; x++) for (let y = x + 1; y < l.length; y++) { const i = l[x], j = l[y]; if (fnd(i) === fnd(j)) continue; const a = out[i], b = out[j]; if (a.bb[2] < b.bb[0] || b.bb[2] < a.bb[0] || a.bb[3] < b.bb[1] || b.bb[3] < a.bb[1]) continue; const ux = a.B.x - a.A.x, uy = a.B.y - a.A.y, vx = b.B.x - b.A.x, vy = b.B.y - b.A.y, cs = Math.abs(ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1); if (cs > 0.07) continue; if (axisX(a, b)) par[fnd(i)] = fnd(j); }
   const grids = new Map(); out.forEach((a, i) => { const r = fnd(i); a.g = r; let g = grids.get(r); if (!g) grids.set(r, g = { bb: [...a.bb] }); else { g.bb[0] = Math.min(g.bb[0], a.bb[0]); g.bb[1] = Math.min(g.bb[1], a.bb[1]); g.bb[2] = Math.max(g.bb[2], a.bb[2]); g.bb[3] = Math.max(g.bb[3], a.bb[3]); } });
-  D._axes = { list: out, by, grids, ms: Math.round(performance.now() - t0), nb: bub.length };
+  D._axes = { list: out, by, grids, bub, circ: circ.concat(smallC), ms: Math.round(performance.now() - t0), nb: bub.length };
   return D._axes;
 }
 function axisX(a, b) { // تقاطع محورين على الجزء المرسوم
@@ -2752,8 +2752,10 @@ async function voiceAsk(btn) {
 }
 function runAsk(q) {
   const nq = normCmd(q);
-  if (/(?:رجع|ارجع|رجعلي|اظهر|ظهر|ظهرلي|الغي|لغي|شيل)\s*(?:ال)?(?:فلتر|فلتره|اللوحه|كل الطبقات|الطبقات|كل حاجه)/.test(nq)) { layOn(); return; }
-  if (/فلتر|نضف|نظف|نضيف|filter|(?:اخفي|اقفل|شيل)\s*(?:كل|الباقي|اي حاجه)/i.test(nq)) return filterAsk(nq);
+  if (!/(?<![\u0621-\u064A])(?:الا|ماعدا|غير)(?![\u0621-\u064A])/.test(nq) && (/(?:رجع|ارجع|رجعلي|اظهر|ظهر|ظهرلي|الغي|لغي)\s*(?:ال)?(?:فلتر|فلتره|اللوحه|كل الطبقات|الطبقات|كل حاجه|كله)/.test(nq) || /(?:شيل|الغي|لغي|امسح)\s*(?:ال)?(?:فلتر|فلتره)/.test(nq))) { layOn(); hideResult(); return; }
+  const FCAT = /محاور|محور|اكسات|اكس|نقط|نقاط|نقطه|بوينت|ارقام|مسميات|اسماء|اسامي|الكتابه|فلل|فيلا|مباني|كل حاجه|الباقي/;
+  const FVERB = new RegExp(`(?<![${AR}])(?:خلي|خليلي|سيب|سيبلي|شيل|شيلي|اخفي|امسح|اقفل|ظهر|اظهر|ظهرلي)(?![${AR}])`);
+  if (/فلتر|نضف|نظف|نضيف|filter/i.test(nq) || (FVERB.test(nq) && FCAT.test(nq) && !/احداثي|مقاس|مسافه|وقع|وديني|فست|مزاح|ناحي|كام/.test(nq) && !/[A-Z]\s*-?\s*\d/.test(nq))) return filterAsk(q);
   const c = parseCmd(q);
   const zt = c.zone ? ` (${c.zone})` : '';
   if (!c.pts.length && c.singles.some(e => e.off)) return offsetAxes(c);
@@ -2814,34 +2816,131 @@ function runAsk(q) {
   };
   show2();
 }
-// فلترة اللوحة: يسيب المحاور/أسماءها/أرقام الفلل/النقط بس
-function filterAsk(nq) {
-  const D = S.D, X = buildAxes(); if (!D) return toast('افتح لوحة الأول');
-  const want = { ax: /محاور|محور|اكس|axis|axes|grid|جريد/i.test(nq), lb: /مسمي|اسماء|اسامي|ترقيم|labels?/i.test(nq), vl: /فيلا|فلل|فيلل|فلات|مباني|مبني|عمارات|عماره|بلوك|قطع|plot|villa/i.test(nq), pt: /نقط|نقاط|بوينت|points?/i.test(nq) };
-  if (!want.ax && !want.lb && !want.vl && !want.pt) want.ax = want.lb = want.vl = true;
-  if (want.ax) want.lb = true;
-  const keep = new Set(), why = [];
-  const cntL = f => { const m = new Map(); for (const a of X.list) m.set(a[f], (m.get(a[f]) || 0) + 1); return [...m].filter(([, n]) => n >= Math.max(5, X.list.length * 0.02)).map(([L]) => L); };
-  const add = (Ls, w) => { let k = 0; for (const L of Ls) if (!keep.has(L)) { keep.add(L); k++; } if (Ls.length) why.push(w); };
-  if (want.ax && X.list.length) add([...cntL('lL'), ...cntL('bL')], 'المحاور');
-  if (want.lb && X.list.length) add(cntL('tL'), 'أسماء المحاور');
-  if (want.vl) {
-    const st = new Map();
-    for (const t of D.texts) { let o = st.get(t.L); if (!o) st.set(t.L, o = { n: 0, num: 0, h: [] }); o.n++; if (/^[A-Z]{0,2}-?\d{2,5}[A-Z]?$/i.test(t.s.trim())) { o.num++; o.h.push(t.h); } }
-    const axT = new Set(cntL('tL'));
-    const vl = [...st].filter(([L, o]) => !axT.has(L) && o.num >= 5 && o.num / o.n > 0.8 && o.h.sort((a, b) => a - b)[o.h.length >> 1] >= 0.4).map(([L]) => L);
-    add(vl, 'أرقام الفلل');
-  }
-  if (want.pt) {
-    const pl = new Set(D.dots.map(d => d.L)); const dp = D.layers.findIndex(l => /^defpoints$/i.test(l.name)); pl.delete(dp);
-    D.layers.forEach((l, i) => { if (/node|point|pnt|نقط/i.test(l.name)) pl.add(i); });
-    add([...pl], 'النقط');
-  }
-  if (!keep.size) return toast('مش لاقي طبقات بالمواصفات دي في اللوحة');
-  layPush(); D.layers.forEach((l, i) => l.visible = keep.has(i)); redraw(); saveProjectSoon();
-  showResult('🧹 فلترة اللوحة', [['اللي فاضل', why.join(' + ')], ['الطبقات', `${keep.size} من ${D.layers.length}`], ['', '\u2066' + [...keep].map(i => D.layers[i].name).slice(0, 8).join('، ') + (keep.size > 8 ? '…' : '') + '\u2069']],
-    [{ t: '↩ رجوع', fn: () => { layPrev(); hideResult(); } }, { t: 'كل الطبقات', fn: () => { layOn(); hideResult(); } }]);
+// ================= فلترة اللوحة (على مستوى العنصر) =================
+// بيسيب بالظبط: خطوط المحاور ودوايرها / أسماءها / رقم الفيلا / النقط اللي على المحاور / أرقامها
+const FCATS = { ar: 'كل اللي في المبنى', ax: 'المحاور', lb: 'أسماء المحاور', vl: 'أرقام الفلل', pt: 'النقط', pn: 'أرقام النقط' };
+function clearFilt() {
+  const D = S.D; S.filt = null; if (!D) return;
+  D.fv = null; for (const a of [D.polys, D.texts, D.dots]) for (const o of a) if (o.fh) o.fh = false;
 }
+function filtReq(nq, zone) {
+  if (zone) nq = nq.replace(new RegExp(`(?:فيلا|فيلل|فلا|فيله|عماره|مبني|بلوك|منطقه|قطعه|زون|نموذج|villa|block|bldg|zone|plot|unit)?\\s*(?:رقم|نمره)?\\s*${zone.replace(/[^A-Za-z0-9]/g, '')}`, 'i'), ' ');
+  const K = {
+    ax: /محاور|محور|اكسات|اكس|axis|axes|grid|جريد|جرد/i,
+    lb: /مسمي|مسميات|اسامي|اسماء|اساميها|اسمها|ترقيم المحاور|ارقام المحاور|ارقام الاكسات|labels?|دواير|الدواير|بابلز/i,
+    vl: /فيلا|فلل|فيلل|فلات|فيلات|مباني|مبني|عمارات|عماره|بلوك|قطعه|قطع|plot|villa|building|الوحدات|وحده/i,
+    pt: /نقط|نقاط|نقطه|بوينت|بوينتات|points?|بنط|نودز|نود/i,
+    pn: /(?:ارقام|اسماء|اسامي|ترقيم)\s*(?:ها|النقط|النقاط|البوينت)|رقمها|ترقيمها|وارقامها|بارقامها/i
+  };
+  let inc = nq, exc = '';
+  const keepOnly = nq.match(/(?:شيل|اخفي|امسح|اقفل)\s*(?:كل حاجه|كله|الكل|كل الحاجات|اي حاجه|كل)\s*(?:الا|ماعدا|ما عدا|غير|بخلاف)\s*(.*)$/);
+  if (keepOnly) inc = keepOnly[1];
+  else { const ex = nq.search(/من غير|بدون|ماعدا|ما عدا|بخلاف|(?<![ء-ي])الا(?![ء-ي])|(?<![ء-ي])(?:شيل|اخفي|امسح)(?![ء-ي])/); if (ex >= 0) { inc = nq.slice(0, ex); exc = nq.slice(ex); } }
+  const want = {}, drop = {};
+  for (const k in K) { if (K[k].test(inc)) want[k] = true; if (exc && K[k].test(exc)) drop[k] = true; }
+  if (exc && /ارقام|رقم|ترقيم/.test(exc) && !drop.vl && !drop.lb && (drop.pt || /نقط|ها/.test(exc) || want.pt)) { drop.pn = true; if (!/(?:من غير|بدون|الا|ماعدا)\s*(?:ال)?(?:نقط|نقاط)/.test(exc)) delete drop.pt; }
+  if (zone && !Object.keys(want).length && !exc) return { want: { ar: true }, drop: {}, allBut: false };
+  const allBut = !!exc && !keepOnly && (/كل حاجه|كله|الكل|كل الحاجات|كل اللوحه|اللوحه كلها/.test(inc) || !Object.keys(want).length);
+  if (!allBut) {
+    if (!Object.keys(want).length) want.ax = want.lb = want.vl = true;
+    if (want.ax) want.lb = true;
+    if (want.pt) want.pn = true;
+    for (const k in drop) delete want[k];
+  }
+  return { want, drop, allBut };
+}
+function filtCompute(req, zone) {
+  const D = S.D, X = buildAxes() || { list: [], grids: new Map(), bub: [], circ: [] };
+  let gz = null, Gz = null;
+  if (zone) { const RR = pickGrid([], zone); if (RR.err) return { err: RR.err }; gz = RR.g; Gz = RR.G; }
+  const grids = [...X.grids.entries()].filter(([g]) => gz == null || g === gz);
+  const noGrid = !X.grids.size;
+  const HC = 40, gh = new Map();
+  for (const [g, G] of grids) {
+    const p = Math.max(2.5, 0.08 * Math.max(G.bb[2] - G.bb[0], G.bb[3] - G.bb[1]));
+    for (let i = Math.floor((G.bb[0] - p - 6) / HC); i <= Math.floor((G.bb[2] + p + 6) / HC); i++) for (let j = Math.floor((G.bb[1] - p - 6) / HC); j <= Math.floor((G.bb[3] + p + 6) / HC); j++) { const k = i * 2097152 + j; let l = gh.get(k); if (!l) gh.set(k, l = []); l.push([g, G, p]); }
+  }
+  const inG = (x, y, extra = 0) => { if (noGrid) return 0; const l = gh.get(Math.floor(x / HC) * 2097152 + Math.floor(y / HC)); if (!l) return null; for (const [g, G, p] of l) { const q = p + extra; if (x >= G.bb[0] - q && x <= G.bb[2] + q && y >= G.bb[1] - q && y <= G.bb[3] + q) return g; } return null; };
+  const K = { ar: { p: new Set(), t: new Set(), d: new Set() }, ax: { p: new Set() }, lb: { t: new Set() }, vl: { t: new Set() }, pt: { p: new Set(), d: new Set() }, pn: { t: new Set() } };
+  const med = a => { if (!a.length) return 0; const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
+  if (req.want.ar && Gz) {
+    const p = 3, b = Gz.bb, inb = (x, y) => x >= b[0] - p && x <= b[2] + p && y >= b[1] - p && y <= b[3] + p;
+    D.polys.forEach((P, i) => { const q = P.bb; if (q && inb((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) && q[2] - q[0] < (b[2] - b[0]) * 1.5 + 10) K.ar.p.add(i); });
+    for (const t of D.texts) if (inb(t.x, t.y)) K.ar.t.add(t);
+    for (const d of D.dots) if (inb(d.x, d.y)) K.ar.d.add(d);
+  }
+  // المحاور ودوايرها وأسماءها
+  for (const a of X.list) if (gz == null || a.g === gz) K.ax.p.add(a.pi);
+  const lblT = new Set();
+  for (const c of X.bub) { if (inG(c.x, c.y, c.r * 3) == null) continue; K.ax.p.add(c.i); K.lb.t.add(c.t); }
+  for (const c of X.bub) lblT.add(c.t);
+  // النقط: POINT جوه المباني (من غير Defpoints) + دواير النقط الصغيرة
+  const dp = new Set(); D.layers.forEach((l, i) => { if (/^defpoints$/i.test(l.name)) dp.add(i); });
+  const PH = 2, ph = new Map(), addP = (x, y) => { const k = Math.floor(x / PH) * 2097152 + Math.floor(y / PH); let l = ph.get(k); if (!l) ph.set(k, l = []); l.push(x, y); };
+  for (const d of D.dots) { if (dp.has(d.L)) continue; if (inG(d.x, d.y, 1) == null) continue; K.pt.d.add(d); addP(d.x, d.y); }
+  const bubR = med(X.bub.map(c => c.r)) || 0.4, isNodeL = L => /node|point|pnt|pts|نقط|survey|stake/i.test(D.layers[L].name);
+  const nearP = (x, y, r) => { const i0 = Math.floor((x - r) / PH), i1 = Math.floor((x + r) / PH), j0 = Math.floor((y - r) / PH), j1 = Math.floor((y + r) / PH); for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const l = ph.get(i * 2097152 + j); if (l) for (let k = 0; k < l.length; k += 2) if (Math.hypot(l[k] - x, l[k + 1] - y) <= r) return true; } return false; };
+  for (const c of X.circ || []) {
+    if (c.r >= Math.min(0.3, bubR * 0.6) || K.ax.p.has(c.i)) continue;
+    if (inG(c.x, c.y, 1) == null) continue;
+    if (isNodeL(D.polys[c.i].L) || nearP(c.x, c.y, Math.max(0.05, c.r * 1.5))) { K.pt.p.add(c.i); addP(c.x, c.y); }
+  }
+  // رقم الفيلا: رقم خطه أكبر من أسماء المحاور، جوه/جنب المبنى، ومش لازق في نقطة (ده يبقى رقم نقطة)، والأكبر في مبناه
+  const hL = med(X.bub.map(c => c.t.h)) || 0.3;
+  const VRE = /^(?:\d{1,5}[A-Z]?|[A-Z]{1,3}[-\s]?\d{3,5}[A-Z]?)$/i, PRE = /^[A-Z]{0,3}[-_.]?\d{1,6}[A-Z]?$/i;
+  const vc = [], hmx = new Map();
+  for (const t of D.texts) {
+    if (lblT.has(t)) continue; const s = t.s.trim(); if (!VRE.test(s) || t.h < hL * 1.35) continue;
+    const g = inG(t.x, t.y, t.h * 2); if (g == null) continue;
+    if (nearP(t.x, t.y, Math.min(0.8, Math.max(0.3, t.h * 1.6)))) continue;
+    vc.push([t, g]); hmx.set(g, Math.max(hmx.get(g) || 0, t.h));
+  }
+  const vlT = new Set();
+  for (const [t, g] of vc) if (t.h >= hmx.get(g) * 0.55) { K.vl.t.add(t); vlT.add(t); }
+  // دواير بدون مركز (meta.circle صغيرة) اتعملت فوق؛ النقط من البلوكات (+) اتغطت بالـ POINT
+  for (const t of D.texts) {
+    if (lblT.has(t) || vlT.has(t)) continue; const s = t.s.trim(); if (s.length > 8 || !PRE.test(s)) continue;
+    if (nearP(t.x, t.y, Math.max(0.8, t.h * 5))) K.pn.t.add(t);
+  }
+  return { K, Gz, gz };
+}
+function applyFilt(q, silent) {
+  const D = S.D; if (!D) return toast('افتح لوحة الأول');
+  const zone = parseCmd(q).zone, nq = normCmd(q), req = filtReq(nq, zone);
+  const R = filtCompute(req, zone); if (R.err) { if (!silent) toast(R.err, 4500); return; }
+  const { K } = R;
+  clearFilt();
+  if (!silent) layPush();
+  const cnt = {};
+  if (req.allBut) {
+    for (const k in req.drop) { const c = K[k]; let n = 0; if (c.p) for (const i of c.p) { D.polys[i].fh = true; n++; } if (c.t) for (const t of c.t) { t.fh = true; n++; } if (c.d) for (const d of c.d) { d.fh = true; n++; } cnt[k] = n; }
+  } else {
+    for (const o of D.polys) o.fh = true; for (const o of D.texts) o.fh = true; for (const o of D.dots) o.fh = true;
+    const lay = new Set();
+    for (const k in req.want) { const c = K[k]; let n = 0; if (c.p) for (const i of c.p) { const P = D.polys[i]; P.fh = false; lay.add(P.L); n++; } if (c.t) for (const t of c.t) { t.fh = false; lay.add(t.L); n++; } if (c.d) for (const d of c.d) { d.fh = false; lay.add(d.L); n++; } cnt[k] = n; }
+    for (const L of lay) D.layers[L].visible = true;
+    if (req.want.pt) S.show.dots = true; S.show.dtext = true; S.show.drawing = true;
+  }
+  // السناب يمسك في الظاهر بس (بيتحسب أول مرة تحتاجه)
+  const anyHidden = !req.allBut || Object.keys(req.drop).length;
+  D.fv = anyHidden ? (() => {
+    let vk = null; const ox = D.ext ? D.ext.x0 : 0, oy = D.ext ? D.ext.y0 : 0, kx = x => Math.round((x - ox) * 200), ky = y => Math.round((y - oy) * 200);
+    return sn => {
+      if (!vk) { vk = new Set(); for (const P of D.polys) { if (P.fh) continue; const a = P.p; for (let k = 0; k < a.length; k += 2) vk.add(kx(a[k]) * 67108864 + ky(a[k + 1])); if (P.bb) vk.add(kx((P.bb[0] + P.bb[2]) / 2) * 67108864 + ky((P.bb[1] + P.bb[3]) / 2)); } for (const d of D.dots) if (!d.fh) vk.add(kx(d.x) * 67108864 + ky(d.y)); }
+      const a = kx(sn.x), b = ky(sn.y); for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (vk.has((a + dx) * 67108864 + b + dy)) return true; return false;
+    };
+  })() : null;
+  S.filt = q; redraw();
+  if (silent) return;
+  saveProjectSoon();
+  if (R.Gz) { const b = R.Gz.bb; zoomToXY((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.max(b[2] - b[0], b[3] - b[1]) * 1.15); }
+  const rows = req.allBut
+    ? [['اتشال', Object.keys(req.drop).map(k => `${FCATS[k]} (${cnt[k]})`).join(' + ') || '—']]
+    : Object.keys(req.want).map(k => [FCATS[k], cnt[k] ? `✓ ${cnt[k].toLocaleString('en')}` : '⚠ مش لاقي']);
+  if (zone) rows.unshift(['المبنى', zone]);
+  showResult('🧹 فلترة اللوحة', rows, [{ t: 'تمام', pri: true, fn: hideResult }, { t: '↩ إلغاء الفلتر', fn: () => { clearFilt(); redraw(); saveProjectSoon(); hideResult(); toast('الفلتر اتشال'); } }, { t: 'كل الطبقات', fn: () => { layOn(); hideResult(); } }]);
+}
+function filterAsk(q) { applyFilt(q, false); }
 // أوفست محور: يرسم خط موازي للمحور بالمسافة والناحية المطلوبة
 function offsetAxes(c) {
   const es = c.singles.filter(e => e.off);
@@ -2907,7 +3006,7 @@ async function saveProject(thumb) {
   clearTimeout(projT);
   const m = pjMeta(S.pid); if (!m) return;
   const hidden = S.D ? S.D.layers.filter(l => !l.visible).map(l => l.name) : [];
-  await ST.put('proj:' + S.pid, { points: S.points, objs: S.objs, gone: S.gone || [], view: { ...S.view }, hidden, crs: S.crs || null, show: { ...S.show } });
+  await ST.put('proj:' + S.pid, { points: S.points, objs: S.objs, gone: S.gone || [], view: { ...S.view }, hidden, crs: S.crs || null, show: { ...S.show }, filt: S.filt || null });
   m.pts = S.points.length; m.objs = S.objs.length; m.dname = S.dname || m.dname;
   if (thumb) { const t = makeThumb(); if (t) m.thumb = t; }
   await savePJ();
@@ -2922,7 +3021,7 @@ function makeThumb() {
 }
 function resetState() {
   if (S.gps) gpsStop(true);
-  S.D = null; S.dname = ''; S.points = []; S.objs = []; S.gone = []; S.undo = []; S.redo = []; S.crs = null; S.checkPts = null;
+  S.D = null; S.filt = null; S.dname = ''; S.points = []; S.objs = []; S.gone = []; S.undo = []; S.redo = []; S.crs = null; S.checkPts = null;
   S.show = { drawing: true, pts: true, dots: true, lines: true, dims: true, areas: true, txt: true, dtext: true };
   reindex(); hideResult(); setTool('select'); $('#fileName').textContent = '';
 }
@@ -2942,13 +3041,14 @@ async function openProject(id) {
       okD = await loadDrawing({ name: dw.name, bytes: toU8(dw.bytes) }, dw.kind, true, cs && cs.v === SRCV ? cs.src : null);
       if (okD && S.lastSrc) cacheSrc(id, S.lastSrc);
       if (okD) applyGone();
+      if (okD && pr.filt) { try { applyFilt(pr.filt, true); } catch (e) { console.warn(e); } }
       if (okD && pr.hidden && pr.hidden.length) { const h = new Set(pr.hidden); S.D.layers.forEach(l => { if (h.has(l.name)) l.visible = false; }); }
     } else toast('ملف اللوحة مش موجود في المشروع');
   }
   if (pr.view && pr.view.s > 0 && isFinite(pr.view.cx)) S.view = { cx: pr.view.cx, cy: pr.view.cy, s: pr.view.s }; else zoomExtents();
   updateEmpty(); redraw();
   // نسخة من حالة المشروع وقت الفتح — عشان «تجاهل التعديلات» عند الخروج
-  try { S.orig = JSON.stringify({ points: S.points, objs: S.objs, gone: S.gone, crs: S.crs, show: S.show, hidden: S.D ? S.D.layers.filter(l => !l.visible).map(l => l.name) : [] }); } catch { S.orig = null; }
+  try { S.orig = JSON.stringify({ filt: S.filt || null, points: S.points, objs: S.objs, gone: S.gone, crs: S.crs, show: S.show, hidden: S.D ? S.D.layers.filter(l => !l.visible).map(l => l.name) : [] }); } catch { S.orig = null; }
   S.dirty = false;
   return okD;
 }
@@ -2983,7 +3083,7 @@ async function goHome(force) {
     if (m.v === 'drop') {
       clearTimeout(projT);
       const o = JSON.parse(S.orig);
-      S.points = o.points || []; S.objs = o.objs || []; S.gone = o.gone || []; S.crs = o.crs || null; if (o.show) S.show = o.show;
+      S.points = o.points || []; S.objs = o.objs || []; S.gone = o.gone || []; S.crs = o.crs || null; if (o.show) S.show = o.show; S.filt = o.filt || null;
       if (S.D) { const h = new Set(o.hidden || []); S.D.layers.forEach(l => l.visible = !h.has(l.name)); }
       reindex(); toast('اتجاهلت التعديلات');
     }
@@ -3357,5 +3457,5 @@ async function stakeByIds(t) {
   if (t.rows.length) stakeTable(t); else stakeHead(t);
 }
 
-window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, pickGrid, gridHits }; // للتشخيص
+window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, pickGrid, gridHits, filtReq, filtCompute, applyFilt }; // للتشخيص
 init();

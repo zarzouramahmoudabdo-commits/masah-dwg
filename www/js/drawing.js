@@ -364,7 +364,7 @@ export function segsNear(D, x, y, r) {
   if (cells) for (const k of cells) { const a = G.segs.get(k); if (a) for (const s of a) set.add(s); }
   const res = [];
   for (const s of set) {
-    const P0 = D.polys[G.SP[s]]; if (P0.gone || !D.layers[P0.L].visible) continue;
+    const P0 = D.polys[G.SP[s]]; if (P0.gone || P0.fh || !D.layers[P0.L].visible) continue;
     const S = G.S; const c = closestOnSeg(S[s * 4], S[s * 4 + 1], S[s * 4 + 2], S[s * 4 + 3], x, y);
     const d = Math.hypot(c.x - x, c.y - y);
     if (d <= r) res.push({ s, d, x: c.x, y: c.y });
@@ -384,7 +384,7 @@ export function snapQuery(D, x, y, r, modes) {
       const s = D.snaps[idx]; if (!modes.has(s.k)) continue;
       if (!D.layers[s.L].visible) continue;
       const d = Math.hypot(s.x - x, s.y - y);
-      if (d <= r && (!best || d < best.d)) best = { x: s.x, y: s.y, k: s.k, d };
+      if (d <= r && (!best || d < best.d) && (!D.fv || D.fv(s))) best = { x: s.x, y: s.y, k: s.k, d };
     }
   }
   let NR = null; const nearAll = () => NR || (NR = segsNear(D, x, y, r));
@@ -435,7 +435,7 @@ export function segsInBox(D, x0, y0, x1, y1) {
   else for (const a of G.segs.values()) for (const q of a) set.add(q);
   const out = [], S = G.S;
   for (const q of set) {
-    const P0 = D.polys[G.SP[q]]; if (P0.gone || !D.layers[P0.L].visible) continue;
+    const P0 = D.polys[G.SP[q]]; if (P0.gone || P0.fh || !D.layers[P0.L].visible) continue;
     const k = q * 4, ax = S[k], ay = S[k + 1], bx = S[k + 2], by = S[k + 3];
     if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
     out.push({ A: { x: ax, y: ay }, B: { x: bx, y: by }, pi: G.SP[q] });
