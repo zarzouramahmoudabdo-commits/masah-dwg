@@ -277,6 +277,7 @@ function render() {
   drawTool();
   drawGps();
   drawSnap();
+  drawFlash();
 }
 function renderBase() {
   const light = S.set.light;
@@ -1495,6 +1496,7 @@ document.addEventListener('click', async e => {
   else if (a === 'help') helpSheet();
   else if (a === 'crsconv') crsConvert();
   else if (a === 'gpsnav') navMenu();
+  else if (a === 'ask') askAxes();
   else if (a === 'backup') backupAll();
   else if (a === 'restore') { const f = await pickFile(); if (f) loadProjectFile(f); }
   else if (a === 'gps') gpsButton();
@@ -1786,10 +1788,10 @@ const CATS = [
   { k: 'select', ic: '👆', t: 'تحديد', tool: 'select' },
   { k: 'draw', ic: '✏️', t: 'رسم', items: [['tool', 'seg', '╱', 'خط'], ['tool', 'line', '〰️', 'خط متعدد'], ['tool', 'rect', '▭', 'مستطيل'], ['tool', 'circle', '◯', 'دائرة'], ['tool', 'arc3', '◠', 'قوس'], ['tool', 'text', '🅰', 'نص'], ['tool', 'divide', '⋯', 'تقسيم'], ['tool', 'addpt', '➕', 'نقطة']] },
   { k: 'edit', ic: '📝', t: 'تحرير', items: [['tool', 'offset', '⫽', 'إزاحة Offset'], ['tool', 'trim', '✂️', 'قص Trim'], ['tool', 'extend', '↦', 'مد Extend'], ['tool', 'fillet', '⌐', 'ركن Fillet'], ['tool', 'erase', '🗑️', 'حذف'], ['tool', 'copy', '⧉', 'نسخ'], ['tool', 'moveo', '✥', 'نقل'], ['tool', 'rotate', '⟳', 'تدوير'], ['tool', 'mirror', '⇋', 'مرآة'], ['tool', 'scale', '⤡', 'مقياس'], ['tool', 'move', '📍', 'تحريك نقطة'], ['act', 'undo', '↶', 'تراجع'], ['act', 'redo', '↷', 'إعادة']] },
-  { k: 'measure', ic: '📏', t: 'قياس', items: [['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
+  { k: 'measure', ic: '📏', t: 'قياس', items: [['act', 'ask', '💬', 'اسأل المحاور'], ['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
   { k: 'dim', ic: '↔️', t: 'البعد', items: [['tool', 'dim', '↗', 'محاذاة'], ['tool', 'dimlin', '↔', 'خطي'], ['tool', 'dimang', '∡', 'زاوي'], ['tool', 'dimrad', '◔', 'نصف القطر'], ['tool', 'dimdia', '⌀', 'القطر']] },
   { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'style', '🎨', 'شكل النقط']] },
-  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['tool', 'vol', '⛰️', 'حفر وردم'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
+  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '💬', 'اسأل المحاور'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['tool', 'vol', '⛰️', 'حفر وردم'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
   { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'backup', '🛟', 'نسخة احتياطية'], ['act', 'help', '❓', 'الدليل']] }
 ];
 let openCat = null;
@@ -2474,6 +2476,150 @@ function navUpdate() {
   if (near) $('#nvD').textContent = $('#nvD').textContent.replace(/( ✓ وصلت)?$/, ' ✓ وصلت');
 }
 
+
+// ================= مساعد المحاور (A-1 في فيلا 266) =================
+const normLbl = s => String(s).trim().toUpperCase().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/^0+(?=\d)/, '');
+const LBL_RE = /^([A-Z]{1,2}'?|\d{1,3}[A-Z]?'?|[A-Z]\d{1,2})$/;
+function buildAxes() {
+  const D = S.D; if (!D) return null; if (D._axes) return D._axes;
+  const t0 = performance.now();
+  // دواير المحاور
+  const circ = [];
+  D.polys.forEach((q, i) => { if (q.meta && q.meta.circle && q.meta.circle > 0.05) { const a = q.p, n = a.length / 2; let x = 0, y = 0; for (let k = 0; k < a.length; k += 2) { x += a[k]; y += a[k + 1]; } circ.push({ i, x: x / n, y: y / n, r: q.meta.circle }); } });
+  const cs = Math.max(1, ...circ.slice(0, 1).map(c => c.r * 4)); const cg = new Map(); const ck = (x, y) => Math.floor(x / cs) * 2097152 + Math.floor(y / cs);
+  for (const c of circ) { const k = ck(c.x, c.y); let a = cg.get(k); if (!a) cg.set(k, a = []); a.push(c); }
+  const near = (x, y, f) => { const i0 = Math.floor(x / cs), j0 = Math.floor(y / cs); for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const c of cg.get(i * 2097152 + j) || []) f(c); };
+  // أكبر نص قصير جوه كل دايرة = اسم المحور
+  for (const t of D.texts) {
+    const s = t.s.trim(); if (s.length > 4 || !LBL_RE.test(s.toUpperCase())) continue;
+    near(t.x, t.y, c => { if (Math.hypot(c.x - t.x, c.y - t.y) < c.r * 1.3 && t.h < c.r * 2.2 && (!c.t || t.h > c.t.h)) c.t = t; });
+  }
+  const bub = circ.filter(c => c.t);
+  // الخط الخارج من كل دايرة
+  const axes = []; const G = D.grid, SG = G.S;
+  for (const c of bub) {
+    let best = null;
+    for (const n of segsNear(D, c.x, c.y, c.r * 1.8)) {
+      const pi = G.SP[n.s]; if (pi === c.i) continue; const P0 = D.polys[pi]; if (P0.meta && P0.meta.circle) continue;
+      const k = n.s * 4, A = { x: SG[k], y: SG[k + 1] }, B = { x: SG[k + 2], y: SG[k + 3] };
+      const dA = Math.hypot(A.x - c.x, A.y - c.y), dB = Math.hypot(B.x - c.x, B.y - c.y);
+      const [Pn, Pf, dn] = dA < dB ? [A, B, dA] : [B, A, dB]; const len = U.dist2(A, B);
+      if (dn > c.r * 1.8 || dn < c.r * 0.5 || len < c.r * 6) continue;
+      // لازم يكون اتجاهه طالع من المركز
+      const ux = (Pf.x - Pn.x) / len, uy = (Pf.y - Pn.y) / len, vx = Pn.x - c.x, vy = Pn.y - c.y; const off = Math.abs(vx * uy - vy * ux);
+      if (off > c.r * 0.35) continue;
+      if (!best || len > best.len) best = { A: Pn, B: Pf, len, pi };
+    }
+    if (best) axes.push({ lbl: normLbl(c.t.s), A: best.A, B: best.B, pi: best.pi, cx: c.x, cy: c.y });
+  }
+  // دمج المحور اللي ليه دايرتين (نفس الخط)
+  const seen = new Set(), out = [];
+  for (const a of axes) { if (seen.has(a.pi + '|' + a.lbl)) continue; seen.add(a.pi + '|' + a.lbl); out.push(a); }
+  const by = new Map(); for (const a of out) { let l = by.get(a.lbl); if (!l) by.set(a.lbl, l = []); l.push(a); }
+  // تجميع المحاور لشبكات (كل مبنى/فيلا ليه شبكة): المحاور اللي بتقطع بعض = نفس الشبكة
+  const par = out.map((_, i) => i); const fnd = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  const gc = Math.max(5, ...out.slice(0, 1).map(a => U.dist2(a.A, a.B))); const hg = new Map();
+  out.forEach((a, i) => { a.bb = [Math.min(a.A.x, a.B.x), Math.min(a.A.y, a.B.y), Math.max(a.A.x, a.B.x), Math.max(a.A.y, a.B.y)];
+    for (let x = Math.floor(a.bb[0] / gc); x <= Math.floor(a.bb[2] / gc); x++) for (let y = Math.floor(a.bb[1] / gc); y <= Math.floor(a.bb[3] / gc); y++) { const k = x * 2097152 + y; let l = hg.get(k); if (!l) hg.set(k, l = []); l.push(i); } });
+  for (const l of hg.values()) for (let x = 0; x < l.length; x++) for (let y = x + 1; y < l.length; y++) { const i = l[x], j = l[y]; if (fnd(i) === fnd(j)) continue; const a = out[i], b = out[j]; if (a.bb[2] < b.bb[0] || b.bb[2] < a.bb[0] || a.bb[3] < b.bb[1] || b.bb[3] < a.bb[1]) continue; const ux = a.B.x - a.A.x, uy = a.B.y - a.A.y, vx = b.B.x - b.A.x, vy = b.B.y - b.A.y, cs = Math.abs(ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1); if (cs > 0.07) continue; if (axisX(a, b)) par[fnd(i)] = fnd(j); }
+  const grids = new Map(); out.forEach((a, i) => { const r = fnd(i); a.g = r; let g = grids.get(r); if (!g) grids.set(r, g = { bb: [...a.bb] }); else { g.bb[0] = Math.min(g.bb[0], a.bb[0]); g.bb[1] = Math.min(g.bb[1], a.bb[1]); g.bb[2] = Math.max(g.bb[2], a.bb[2]); g.bb[3] = Math.max(g.bb[3], a.bb[3]); } });
+  D._axes = { list: out, by, grids, ms: Math.round(performance.now() - t0), nb: bub.length };
+  return D._axes;
+}
+function axisX(a, b) { // تقاطع محورين على الجزء المرسوم
+  const r1x = a.B.x - a.A.x, r1y = a.B.y - a.A.y, r2x = b.B.x - b.A.x, r2y = b.B.y - b.A.y, den = r1x * r2y - r1y * r2x;
+  if (Math.abs(den) < 1e-9 * Math.hypot(r1x, r1y) * Math.hypot(r2x, r2y)) return null;
+  const t = ((b.A.x - a.A.x) * r2y - (b.A.y - a.A.y) * r2x) / den, u = ((b.A.x - a.A.x) * r1y - (b.A.y - a.A.y) * r1x) / den;
+  if (t < -0.03 || t > 1.03 || u < -0.03 || u > 1.03) return null;
+  return { x: a.A.x + t * r1x, y: a.A.y + t * r1y };
+}
+// كل تقاطعات A-1 في اللوحة
+function gridHits(l1, l2) {
+  const X = buildAxes(); if (!X) return [];
+  const A = X.by.get(normLbl(l1)) || [], B = X.by.get(normLbl(l2)) || [], out = [];
+  for (const a of A) for (const b of B) { if (a.g !== b.g) continue; const p = axisX(a, b); if (p) out.push({ ...p, g: a.g }); }
+  // إزالة التكرار
+  return out.filter((p, i) => out.findIndex(q => Math.hypot(q.x - p.x, q.y - p.y) < 0.01) === i);
+}
+function zoneAnchors(z) { const n = normLbl(z); return S.D.texts.filter(t => normLbl(t.s) === n).map(t => ({ x: t.x, y: t.y, h: t.h })); }
+// يحل مرجع زي A-1 لنقطة واحدة: جوه الفيلا/المنطقة لو مكتوبة، وإلا الأقرب لنص الشاشة
+// المسافة من نقطة لحدود شبكة
+const gridDist = (g, a) => Math.hypot(Math.max(g.bb[0] - a.x, 0, a.x - g.bb[2]), Math.max(g.bb[1] - a.y, 0, a.y - g.bb[3]));
+// يختار شبكة واحدة (فيلا/مبنى) فيها كل المراجع، الأقرب لرقم الفيلا أو لنص الشاشة
+function resolveRefs(refs, zone) {
+  const X = buildAxes(); const H = refs.map(r => gridHits(r[0], r[1]));
+  const miss = H.findIndex(h => !h.length); if (miss >= 0) return { err: `مش لاقي تقاطع ${refs[miss][0]}-${refs[miss][1]} في اللوحة` };
+  let anchors = zone ? zoneAnchors(zone) : null;
+  if (zone && !anchors.length) return { err: `مش لاقي «${zone}» مكتوبة في اللوحة` };
+  if (!anchors) anchors = [{ x: S.view.cx, y: S.view.cy, h: 1 }];
+  const common = [...new Set(H[0].map(p => p.g))].filter(g => H.every(h => h.some(p => p.g === g)));
+  // الأولوية للرقم الأكبر خط (رقم الفيلا في الماستر بلان)، وبعدين الأقرب
+  const hmax = Math.max(...anchors.map(a => a.h || 0));
+  const pick = gs => { let best = null; for (const a of anchors) for (const g of gs) { const d = gridDist(X.grids.get(g), a) + (hmax - (a.h || 0)) * 8; if (!best || d < best.d) best = { d, g, a }; } return best; };
+  let best;
+  if (zone) {
+    // المبنى المقصود = أقرب شبكة محاور لرقمه، حتى لو المحاور المطلوبة مش فيها
+    best = pick([...X.grids.keys()]);
+    if (!common.includes(best.g)) {
+      const labs = [...new Set(X.list.filter(a => a.g === best.g).map(a => a.lbl))];
+      const num = labs.filter(l => /^\d+$/.test(l)).sort((a, b) => a - b), let_ = labs.filter(l => !/^\d+$/.test(l)).sort();
+      const rng = l => l.length > 2 ? l[0] + '…' + l[l.length - 1] : l.join(' ، ');
+      const bad = refs.filter((r, i) => !H[i].some(p => p.g === best.g)).map(r => r.join('-'));
+      return { err: `مبنى ${zone} مفيهوش ${bad.join(' و ')}`, labs: '\u2066' + [rng(num), rng(let_)].filter(Boolean).join('   |   ') + '\u2069', near: X.grids.get(best.g) };
+    }
+  } else {
+    if (!common.length) return { err: 'المحاور دي مش في نفس المبنى' };
+    best = pick(common);
+  }
+  const pts = H.map(h => { const c = h.filter(p => p.g === best.g); return c.sort((p, q) => Math.hypot(p.x - best.a.x, p.y - best.a.y) - Math.hypot(q.x - best.a.x, q.y - best.a.y))[0]; });
+  return { pts, n: new Set(H[0].map(p => p.g)).size, far: gridDist(X.grids.get(best.g), best.a) };
+}
+function parseCmd(txt) {
+  let s = ' ' + txt.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[إأآ]/g, 'ا').replace(/[–—_]/g, '-') + ' ';
+  let zone = null;
+  const zm = s.match(/(?:فيلا|فيلل|عماره|عمارة|عمارات|مبنى|مبني|بلوك|منطقه|منطقة|قطعه|قطعة|زون|villa|block|bldg|zone|plot|في|@)\s*([A-Za-z]?\d{1,5}[A-Za-z]?)\b/i);
+  if (zm) { zone = zm[1]; s = s.replace(zm[0], ' '); }
+  const refs = []; const re = /(?<![A-Za-z0-9])([A-Za-z]{1,2}'?|\d{1,3}[A-Za-z]?'?)\s*[-/\\]\s*([A-Za-z]{1,2}'?|\d{1,3}[A-Za-z]?'?)(?![A-Za-z0-9])/g; let m;
+  while ((m = re.exec(s))) refs.push([m[1], m[2]]);
+  const stake = /وقع|توقيع|ودين|stake|go/i.test(s);
+  return { refs, zone, stake };
+}
+async function askAxes(pre) {
+  if (!S.D) return toast('افتح لوحة الأول');
+  const X = buildAxes();
+  if (!X || !X.list.length) return toast('مش لاقي محاور بدواير أسماء في اللوحة دي');
+  const v = await form('💬 اسأل المحاور', [{ k: 'q', label: `اكتب الأمر — اتعرفت على ${X.list.length} محور`, type: 'text', value: pre || S.set.lastAsk || '' }], 'تنفيذ', '<div class="muted" style="line-height:1.9;margin:4px 0 8px">أمثلة:<br>• احداثي A-1 في فيلا 266<br>• مقاس A-1 الى A-5 في 266<br>• وقع C-3 فيلا 140<br>من غير رقم الفيلا بياخد الأقرب لنص الشاشة</div>');
+  if (!v || !v.q.trim()) return;
+  S.set.lastAsk = v.q.trim(); saveSet();
+  const c = parseCmd(v.q);
+  if (!c.refs.length) return toast('اكتب المحور بالشكل ده: A-1');
+  const RR = resolveRefs(c.refs.slice(0, 2), c.zone); if (RR.near) { const b = RR.near.bb; S.flash = null; zoomToXY((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.max(b[2] - b[0], b[3] - b[1])); return showResult('المحور مش موجود', [['', RR.err], ['المحاور الموجودة', RR.labs]], []); }
+  if (RR.err) return toast(RR.err, 4000);
+  const R = RR.pts.map(p => ({ p, n: RR.n }));
+  if (c.zone && RR.far > 40) toast(`أقرب شبكة فيها المحاور دي بعيدة ${fmt(RR.far)} م عن «${c.zone}» — اتأكد من الرقم`, 5000);
+  const nm = r => `${r[0].toUpperCase()}-${r[1].toUpperCase()}`, zt = c.zone ? ` (${c.zone})` : '';
+  if (c.refs.length === 1 || c.stake) {
+    const p = R[0].p, id = nm(c.refs[0]) + (c.zone ? '@' + c.zone : '');
+    S.flash = [p]; zoomToXY(p.x, p.y);
+    if (c.stake) return gpsGuide({ x: p.x, y: p.y, id });
+    return showResult(`تقاطع ${nm(c.refs[0])}${zt}`, [['E (شرقي)', fmt(p.x)], ['N (شمالي)', fmt(p.y)], R[0].n > 1 && !c.zone ? ['ملحوظة', `فيه ${R[0].n} مبنى فيهم ${nm(c.refs[0])} — اخترنا الأقرب لنص الشاشة، اكتب رقم الفيلا للدقة`] : null].filter(Boolean),
+      [{ t: 'إضافة كنقطة', pri: true, fn: () => { snapshot(); S.points.push({ id: S.ptMap.has(id) ? id + '_' + nextId() : id, e: p.x, n: p.y, z: 0, code: 'AXIS', src: 'محاور' }); reindex(); changed(); hideResult(); toast('اتضافت'); } }, { t: '🎯 توقيع', fn: () => { hideResult(); gpsGuide({ x: p.x, y: p.y, id }); } }]);
+  }
+  const a = R[0].p, b = R[1].p; S.flash = [a, b];
+  const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2; zoomToXY(cx, cy, Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)));
+  showResult(`${nm(c.refs[0])} ← ${nm(c.refs[1])}${zt}`, [['المسافة', `${fmt(U.dist2(a, b))} م`], ['ΔE', fmt(b.x - a.x)], ['ΔN', fmt(b.y - a.y)], ['الانحراف', fA(U.azimuth(a, b))]],
+    [{ t: 'إضافة بُعد', pri: true, fn: () => { snapshot(); S.objs.push({ t: 'dim', a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, off: 12 / S.view.s }); changed(); hideResult(); } }]);
+}
+function zoomToXY(x, y, span) {
+  if (span) S.view.s = Math.min(Math.max(Math.min(W, H) * 0.6 / Math.max(span, 1), 0.01), 400); else S.view.s = Math.max(S.view.s, Math.min(W, H) / 40);
+  S.view.cx = x; S.view.cy = y; redraw(); clearTimeout(S._flt); S._flt = setTimeout(() => { S.flash = null; redrawOv(); }, 6000);
+}
+function drawFlash() {
+  if (!S.flash) return;
+  for (const p of S.flash) { const [x, y] = w2s(p.x, p.y); ctx.strokeStyle = '#ff2e63'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 16, 0, U.PI2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x - 26, y); ctx.lineTo(x + 26, y); ctx.moveTo(x, y - 26); ctx.lineTo(x, y + 26); ctx.stroke(); }
+  if (S.flash.length === 2) { const [a, b] = S.flash.map(p => w2s(p.x, p.y)); ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]); }
+}
+
 // ================= المشاريع =================
 let PJ = [];
 const toU8 = b => b instanceof Uint8Array ? b : new Uint8Array(b);
@@ -2937,5 +3083,5 @@ async function stakeByIds(t) {
   if (t.rows.length) stakeTable(t); else stakeHead(t);
 }
 
-window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents }; // للتشخيص
+window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, resolveRefs, gridHits }; // للتشخيص
 init();
