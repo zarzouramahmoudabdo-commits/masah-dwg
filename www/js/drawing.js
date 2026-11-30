@@ -309,11 +309,13 @@ export function cleanText(s) {
 
 // ===== فهرس مكاني =====
 function buildIndex(D) {
-  const e = D.fullExt || { x0: 0, y0: 0, x1: 1, y1: 1 };
-  const w = Math.max(e.x1 - e.x0, e.y1 - e.y0, 1e-6);
-  const cs = w / 256;
+  // حجم الخلية من كثافة الرسم الفعلي (مش من أبعد عنصر شاذ) عشان الالتقاط يفضل سريع في اللوح الكبيرة
+  const e = D.ext || D.fullExt || { x0: 0, y0: 0, x1: 1, y1: 1 };
+  let nseg0 = 0; for (const p of D.polys) nseg0 += p.p.length / 2;
+  const ew = Math.max(e.x1 - e.x0, 1e-6), eh = Math.max(e.y1 - e.y0, 1e-6), w = Math.max(ew, eh);
+  const cs = Math.max(Math.sqrt(ew * eh * 6 / Math.max(nseg0 + D.snaps.length / 2, 1)), w / 2048, 1e-6);
   const G = { cs, x0: e.x0, y0: e.y0, snaps: new Map(), segs: new Map(), big: [] };
-  const key = (i, j) => i * 100003 + j;
+  const key = (i, j) => i * 2097152 + j;
   D.snaps.forEach((s, idx) => {
     const k = key(Math.floor((s.x - G.x0) / cs), Math.floor((s.y - G.y0) / cs));
     let a = G.snaps.get(k); if (!a) G.snaps.set(k, a = []); a.push(idx);
@@ -328,8 +330,18 @@ function buildIndex(D) {
       S[si * 4] = a[k * 2]; S[si * 4 + 1] = a[k * 2 + 1]; S[si * 4 + 2] = a[k2 * 2]; S[si * 4 + 3] = a[k2 * 2 + 1]; SP[si] = pi;
       const i0 = Math.floor((Math.min(S[si * 4], S[si * 4 + 2]) - G.x0) / cs), i1 = Math.floor((Math.max(S[si * 4], S[si * 4 + 2]) - G.x0) / cs);
       const j0 = Math.floor((Math.min(S[si * 4 + 1], S[si * 4 + 3]) - G.y0) / cs), j1 = Math.floor((Math.max(S[si * 4 + 1], S[si * 4 + 3]) - G.y0) / cs);
-      if ((i1 - i0 + 1) * (j1 - j0 + 1) > 600 || !isFinite(i0 + i1 + j0 + j1)) G.big.push(si);
-      else for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const kk = key(i, j); let ar = G.segs.get(kk); if (!ar) G.segs.set(kk, ar = []); ar.push(si); }
+      const add = (i, j) => { const kk = key(i, j); let ar = G.segs.get(kk); if (!ar) G.segs.set(kk, ar = []); if (ar[ar.length - 1] !== si) ar.push(si); };
+      if (!isFinite(i0 + i1 + j0 + j1) || (i1 - i0) + (j1 - j0) > 3000) G.big.push(si);
+      else if (i0 === i1 || j0 === j1) { for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) add(i, j); }
+      else { // تتبع الخلايا اللي المقطع بيعدي عليها فعلاً (للخطوط المايلة)
+        const ax = (S[si * 4] - G.x0) / cs, ay = (S[si * 4 + 1] - G.y0) / cs, bx = (S[si * 4 + 2] - G.x0) / cs, by = (S[si * 4 + 3] - G.y0) / cs;
+        let i = Math.floor(ax), j = Math.floor(ay); const ie = Math.floor(bx), je = Math.floor(by);
+        const dx = bx - ax, dy = by - ay, sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1;
+        const tdx = Math.abs(1 / dx), tdy = Math.abs(1 / dy);
+        let tx = (dx > 0 ? (i + 1 - ax) : (ax - i)) * tdx, ty = (dy > 0 ? (j + 1 - ay) : (ay - j)) * tdy;
+        add(i, j); let guard = 0;
+        while ((i !== ie || j !== je) && guard++ < 7000) { if (tx < ty) { tx += tdx; i += sx; } else { ty += tdy; j += sy; } add(i, j); }
+      }
       si++;
     }
   });
@@ -338,12 +350,11 @@ function buildIndex(D) {
 }
 
 function cellsAround(G, x, y, r) {
-  const cl = v => Math.max(-1, Math.min(257, v));
-  const i0 = cl(Math.floor((x - r - G.x0) / G.cs)), i1 = cl(Math.floor((x + r - G.x0) / G.cs));
-  const j0 = cl(Math.floor((y - r - G.y0) / G.cs)), j1 = cl(Math.floor((y + r - G.y0) / G.cs));
+  r = Math.min(r, G.cs * 25); // في الزوم البعيد نكتفي باللي حوالين الإصبع
+  const i0 = Math.floor((x - r - G.x0) / G.cs), i1 = Math.floor((x + r - G.x0) / G.cs);
+  const j0 = Math.floor((y - r - G.y0) / G.cs), j1 = Math.floor((y + r - G.y0) / G.cs);
   const out = [];
-  if ((i1 - i0 + 1) * (j1 - j0 + 1) > 20000) return null;
-  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) out.push(i * 100003 + j);
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) out.push(i * 2097152 + j);
   return out;
 }
 
@@ -376,8 +387,9 @@ export function snapQuery(D, x, y, r, modes) {
       if (d <= r && (!best || d < best.d)) best = { x: s.x, y: s.y, k: s.k, d };
     }
   }
+  let NR = null; const nearAll = () => NR || (NR = segsNear(D, x, y, r));
   if (modes.has('int')) {
-    const near = segsNear(D, x, y, r).slice(0, 120); const S = G.S;
+    const near = nearAll().slice(0, 120); const S = G.S;
     for (let a = 0; a < near.length; a++) for (let b = a + 1; b < near.length; b++) {
       const s1 = near[a].s, s2 = near[b].s;
       const p = lineIntersect({ x: S[s1 * 4], y: S[s1 * 4 + 1] }, { x: S[s1 * 4 + 2], y: S[s1 * 4 + 3] }, { x: S[s2 * 4], y: S[s2 * 4 + 1] }, { x: S[s2 * 4 + 2], y: S[s2 * 4 + 3] }, true);
@@ -391,7 +403,7 @@ export function snapQuery(D, x, y, r, modes) {
     }
   }
   if (!best && modes.has('near')) {
-    const n = segsNear(D, x, y, r)[0];
+    const n = nearAll()[0];
     if (n) best = { x: n.x, y: n.y, k: 'near', d: n.d };
   }
   return best;
@@ -416,11 +428,10 @@ function junkText(s) {
 // كل مقاطع اللوحة الظاهرة داخل مستطيل → [{A,B,pi}]
 export function segsInBox(D, x0, y0, x1, y1) {
   const G = D && D.grid; if (!G) return [];
-  const cl = v => Math.max(-1, Math.min(257, v));
-  const i0 = cl(Math.floor((x0 - G.x0) / G.cs)), i1 = cl(Math.floor((x1 - G.x0) / G.cs));
-  const j0 = cl(Math.floor((y0 - G.y0) / G.cs)), j1 = cl(Math.floor((y1 - G.y0) / G.cs));
+  const i0 = Math.floor((x0 - G.x0) / G.cs), i1 = Math.floor((x1 - G.x0) / G.cs);
+  const j0 = Math.floor((y0 - G.y0) / G.cs), j1 = Math.floor((y1 - G.y0) / G.cs);
   const set = new Set(G.big);
-  if ((i1 - i0 + 1) * (j1 - j0 + 1) <= 70000) { for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const a = G.segs.get(i * 100003 + j); if (a) for (const q of a) set.add(q); } }
+  if ((i1 - i0 + 1) * (j1 - j0 + 1) <= 70000) { for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const a = G.segs.get(i * 2097152 + j); if (a) for (const q of a) set.add(q); } }
   else for (const a of G.segs.values()) for (const q of a) set.add(q);
   const out = [], S = G.S;
   for (const q of set) {
