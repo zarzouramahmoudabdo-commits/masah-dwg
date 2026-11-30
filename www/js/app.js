@@ -122,7 +122,9 @@ function hideResult() { $('#result').hidden = true; S.measure = null; redraw(); 
 // ================= العرض والإحداثيات =================
 function resize() {
   const r = cv.getBoundingClientRect(); DPR = window.devicePixelRatio || 1;
-  W = r.width; H = r.height; cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); redraw();
+  const nw = Math.round(r.width * DPR), nh = Math.round(r.height * DPR);
+  if (nw === cv.width && nh === cv.height && W === r.width && H === r.height) return redrawOv();
+  W = r.width; H = r.height; cv.width = nw; cv.height = nh; redraw();
 }
 const w2s = (x, y) => [W / 2 + (x - S.view.cx) * S.view.s, H / 2 - (y - S.view.cy) * S.view.s];
 const s2w = (sx, sy) => [S.view.cx + (sx - W / 2) / S.view.s, S.view.cy - (sy - H / 2) / S.view.s];
@@ -253,6 +255,7 @@ function segX(A, B, C, D) {
 // ================= الرسم =================
 function render() {
   dirty = false;
+  if (S._pp) { const [px, py] = S._pp; S._pp = null; S.hover = pickAt(px, py); showCoords(S.hover); }
   const V = S.view, light = S.set.light;
   const main = ctx;
   if (S._fast && BUF.ok) {
@@ -312,11 +315,18 @@ function renderBase() {
     if (S.show.dots !== false && D.dots.length) {
       const st = S.set; let r = st.dotUnit === 'm' ? st.dotSize / 2 * V.s : st.dotSize / 2;
       r = Math.max(1.2, Math.min(r, 250)); const fixed = st.dotColor;
+      // تجميع النقط حسب اللون في مسار واحد (أسرع بكتير في اللوح الكبيرة)
+      const s0 = V.s, hw = W / 2, hh = H / 2, cx0 = V.cx, cy0 = V.cy, vis = [];
       for (const d of D.dots) {
-        if (!D.layers[d.L].visible) continue; const [x, y] = w2s(d.x, d.y);
-        if (x < -r || y < -r || x > W + r || y > H + r) continue;
-        drawMark(st.dotShape, x, y, r, fixed || adj(d.c), 1.3);
+        if (!D.layers[d.L].visible) continue; const x = hw + (d.x - cx0) * s0, y = hh - (d.y - cy0) * s0;
+        if (x < -r || y < -r || x > W + r || y > H + r) continue; vis.push(d, x, y);
       }
+      const n = vis.length / 3;
+      if (n > 1500 || r < 2.5) {
+        const by = new Map(); const q = Math.max(1, r * 0.9);
+        for (let i = 0; i < vis.length; i += 3) { const c = fixed || adj(vis[i].c); let a = by.get(c); if (!a) by.set(c, a = []); a.push(vis[i + 1], vis[i + 2]); }
+        for (const [c, a] of by) { ctx.fillStyle = c; ctx.beginPath(); for (let i = 0; i < a.length; i += 2) ctx.rect(a[i] - q / 2, a[i + 1] - q / 2, q, q); ctx.fill(); }
+      } else for (let i = 0; i < vis.length; i += 3) drawMark(st.dotShape, vis[i + 1], vis[i + 2], r, fixed || adj(vis[i].c), 1.3);
     }
     if (S.show.dtext) drawTexts(D, adj);
   }
@@ -345,25 +355,25 @@ const CODE_PAL = ['#ff5a5f', '#ffd166', '#5ad17a', '#7fd1ff', '#c38bff', '#ff9f1
 function codeColor(c) { let h = 0; for (const ch of String(c)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return CODE_PAL[h % CODE_PAL.length]; }
 
 function drawTexts(D, adj) {
-  const s = S.view.s; ctx.textBaseline = 'alphabetic';
+  const s = S.view.s; ctx.textBaseline = 'alphabetic'; ctx.direction = 'ltr'; let lastC = null, lastF = null;
   for (const t of D.texts) {
     const hp = t.h * s; if (hp < 3.5 || hp > 3000) continue;
     if (!D.layers[t.L].visible) continue;
     const [x, y] = w2s(t.x, t.y);
     const R = hp * Math.max(4, t.s.length) * 0.8;
     if (x < -R || y < -R || x > W + R || y > H + R) continue;
-    ctx.save(); ctx.translate(x, y); if (t.rot) ctx.rotate(-t.rot);
-    ctx.fillStyle = adj(t.c); ctx.font = `${hp}px sans-serif`;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.translate(x, y); if (t.rot) ctx.rotate(-t.rot);
+    const fc = adj(t.c); if (fc !== lastC) { ctx.fillStyle = lastC = fc; }
+    const fn = `${hp.toFixed(1)}px sans-serif`; if (fn !== lastF) { ctx.font = lastF = fn; }
     const lines = t.s.split('\n'); const lh = hp * 1.35;
     let y0 = t.ay === 1 ? hp : t.ay === .5 ? hp / 2 - (lines.length - 1) * lh / 2 : -(lines.length - 1) * lh;
-    ctx.direction = 'ltr';
     for (let i = 0; i < lines.length; i++) {
       const ln = lines[i]; let dx = 0;
       if (t.ax) dx = -ctx.measureText(ln).width * t.ax;
       ctx.fillText(ln, dx, y0 + i * lh);
     }
-    ctx.restore();
   }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 
 function drawPoints() {
@@ -780,7 +790,7 @@ function refreshTool() {
   $('#pTool').hidden = sel && !btns.length;
   const pb = $('#promptBtns'); pb.innerHTML = '';
   for (const b of btns) { const e = document.createElement('button'); e.className = 'btn sm' + (b.pri ? ' pri' : ''); e.textContent = b.t; e.onclick = b.fn; pb.appendChild(e); }
-  redraw(); setTimeout(resize, 0);
+  redrawOv(); setTimeout(resize, 0);
 }
 function drawTool() { const t = S.tool; if (!t) return; const d = TOOLS[t.name]; d.draw && d.draw(t); }
 
@@ -908,7 +918,7 @@ cv.addEventListener('pointermove', e => {
   if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x, y });
   const isPick = S.tool && S.tool.name !== 'select';
   if (!G || !ptrs.size) { // ماوس بدون ضغط
-    if (e.pointerType === 'mouse') { S.lastPtr = 'mouse'; S.hover = isPick ? pickAt(x, y) : null; showCoords(S.hover || { x: s2w(x, y)[0], y: s2w(x, y)[1] }); redrawOv(); }
+    if (e.pointerType === 'mouse') { S.lastPtr = 'mouse'; if (isPick) S._pp = [x, y]; else { S.hover = null; showCoords({ x: s2w(x, y)[0], y: s2w(x, y)[1] }); } redrawOv(); }
     return;
   }
   if (G.type === 'pinch' && ptrs.size >= 2) {
@@ -924,11 +934,11 @@ cv.addEventListener('pointermove', e => {
     if (G.type === 'single' && isPick && !G.mouse) {
       if (G.moved || Date.now() - G.t0 > 250) {
         const off = S.set.aim ? 70 : 0; S.aim = { x, y: y - off, finger: [x, y] };
-        S.hover = pickAt(x, y - off); showCoords(S.hover); redrawOv();
+        S._pp = [x, y - off]; redrawOv();
       }
       return;
     }
-    if (G.type === 'single' && isPick && G.mouse) { S.hover = pickAt(x, y); showCoords(S.hover); redrawOv(); return; }
+    if (G.type === 'single' && isPick && G.mouse) { S._pp = [x, y]; redrawOv(); return; }
     if (G.moved) { NAV.userPan = Date.now(); S.view.cx -= (x - G.lx) / S.view.s; S.view.cy += (y - G.ly) / S.view.s; redrawView(); }
     G.lx = x; G.ly = y;
   }
@@ -950,7 +960,7 @@ function endPtr(e) {
       else handleTap(a.x, a.y);
     } else if (!G.moved && Date.now() - G.t0 < 700) handleTap(e.offsetX, e.offsetY);
   }
-  if (!ptrs.size) { G = null; if (S.lastPtr !== 'mouse') { S.hover = null; } redraw(); }
+  if (!ptrs.size) { G = null; if (S.lastPtr !== 'mouse') { S.hover = null; S._pp = null; } redrawOv(); }
 }
 cv.addEventListener('pointerup', endPtr);
 cv.addEventListener('pointercancel', endPtr);
@@ -2927,5 +2937,5 @@ async function stakeByIds(t) {
   if (t.rows.length) stakeTable(t); else stakeHead(t);
 }
 
-window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge }; // للتشخيص
+window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents }; // للتشخيص
 init();
