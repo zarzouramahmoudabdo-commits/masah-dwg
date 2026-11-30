@@ -18,6 +18,11 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.ActivityCallback;
+import androidx.activity.result.ActivityResult;
+import android.app.Activity;
+import android.speech.RecognizerIntent;
+import java.util.ArrayList;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -167,5 +172,34 @@ public class SurveyFilesPlugin extends Plugin {
             else getActivity().getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             JSObject r = new JSObject(); r.put("ok", true); call.resolve(r);
         });
+    }
+
+    // إدخال صوتي: شاشة جوجل للتعرف على الكلام (مش محتاج إذن مايك للتطبيق)
+    @PluginMethod
+    public void listen(PluginCall call) {
+        try {
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            String lang = call.getString("lang", "ar-EG");
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+            String prompt = call.getString("prompt", null);
+            if (prompt != null) i.putExtra(RecognizerIntent.EXTRA_PROMPT, prompt);
+            startActivityForResult(call, i, "speechResult");
+        } catch (Exception e) { call.reject("no speech: " + e.getMessage()); }
+    }
+
+    @ActivityCallback
+    private void speechResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject r = new JSObject();
+        com.getcapacitor.JSArray arr = new com.getcapacitor.JSArray();
+        if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+            ArrayList<String> m = result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (m != null) for (String t : m) arr.put(t);
+        }
+        r.put("matches", arr);
+        call.resolve(r);
     }
 }

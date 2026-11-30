@@ -41,3 +41,22 @@ export async function keepAwake(on) {
   if (!hasPlugin()) return false;
   try { const r = await call('keepAwake', { on: !!on }); return !!(r && r.ok); } catch { return false; }
 }
+
+// إدخال صوتي: أصلي في الـ APK، أو Web Speech في المتصفح
+export function canListen() { return hasPlugin() || !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
+export async function listen(prompt) {
+  if (hasPlugin()) {
+    try { const r = await call('listen', { lang: 'ar-EG', prompt }); return (r && r.matches) || []; }
+    catch (e) { if (!/not implemented|listen/i.test(String(e && e.message))) throw e; }
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) throw new Error('nosr');
+  return new Promise((res, rej) => {
+    const r = new SR(); r.lang = 'ar-EG'; r.interimResults = false; r.maxAlternatives = 5;
+    let got = false;
+    r.onresult = e => { got = true; res([...e.results[0]].map(a => a.transcript)); };
+    r.onerror = e => rej(new Error(e.error || 'speech'));
+    r.onend = () => { if (!got) res([]); };
+    r.start();
+  });
+}
