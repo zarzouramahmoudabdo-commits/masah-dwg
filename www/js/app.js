@@ -2587,7 +2587,7 @@ function offX(a, oa, b, ob) {
 function offSigns(e, a, g) {
   if (!e.off) return [0];
   const X = buildAxes(), G = X.grids.get(g);
-  const inG = l => (X.by.get(l) || []).find(z => z.g === g);
+  const m0 = axMid(a), inG = l => nearestAx(l, g, m0.x, m0.y);
   const sg = v => v >= 0 ? 1 : -1;
   const o = e.off;
   if (o.dir === 'in' || o.dir === 'out') { const c = { x: (G.bb[0] + G.bb[2]) / 2, y: (G.bb[1] + G.bb[3]) / 2 }; const s = sg(axSd(a, c.x, c.y)); return [o.dir === 'in' ? s : -s]; }
@@ -2635,7 +2635,7 @@ function solvePoint(pt, grid) {
 const sideName = (e, a, s, g) => { // وصف ناحية الإزاحة: ناحية B / بره
   if (!e.off || !s) return '';
   const X = buildAxes(); const fam = [...new Set(X.list.filter(z => z.g === g && isNumL(z.lbl) === isNumL(a.lbl)).map(z => z.lbl))].sort(lblCmp);
-  let best = null; for (const l of fam) { if (l === a.lbl) continue; const t = (X.by.get(l) || []).find(z => z.g === g); if (!t) continue; const m = axMid(t), d = axSd(a, m.x, m.y); if (Math.sign(d) === s && (!best || Math.abs(d) < best.d)) best = { l, d: Math.abs(d) }; }
+  let best = null; for (const l of fam) { if (l === a.lbl) continue; const m0 = axMid(a), t = nearestAx(l, g, m0.x, m0.y); if (!t) continue; const m = axMid(t), d = axSd(a, m.x, m.y); if (Math.sign(d) === s && (!best || Math.abs(d) < best.d)) best = { l, d: Math.abs(d) }; }
   return best ? `ناحية \u2066${best.l}\u2069` : 'لبره';
 };
 
@@ -2665,7 +2665,8 @@ function parseCmd(txt) {
   for (const [w, n] of NUMW) s = s.replace(WB(`(?:ل|و|ب)?(?:${w})`), m => ' ' + (/^[لوب]/.test(m) && !new RegExp(`^(?:${w})$`).test(m) ? m[0] + ' ' : '') + n + ' ');
   s = s.replace(WB('(?:ب)?كام\\s*(?:متر|م)'), ' كام ');
   // رقم بعد كلمة «محور/اكس» = اسم محور مش مسافة
-  s = s.replace(new RegExp(`((?:^|\\s)(?:لل|ال|ل|بال|و)?(?:محور|اكس|axis|grid)\\s+)(\\d{1,3}[A-Za-z]?'?)(?![\\d.])`, 'gi'), (m, a, n) => a + '⟦' + n + '⟧ ');
+  s = s.replace(new RegExp(`((?:^|\\s)(?:لل|ال|ل|بال|و)?(?:محور|اكس|axis|grid)\\s+(?:ال\\s*)?)(\\d{1,3}[A-Za-z]?'?)(?![\\d.])`, 'gi'), (m, a, n) => a + '⟦' + n + '⟧ ');
+  s = s.replace(new RegExp(`((?:^|\\s)(?:[لب]?(?:ناحيه|ناحيت|ناحيتي|نحيه|نحيت|تحيه|ناحي|ناحيا|نواحي|جهه|جهت|اتجاه)|نحو|نحوه|towards?)\\s*(?:(?:ال)?(?:اكس|محور|axis)\\s*)?(?:ال\\s*)?)(\\d{1,3}[A-Za-z]?'?)(?![\\d.])`, 'gi'), (m, a, n) => a + '⟦' + n + '⟧ ');
   // المسافات
   s = s.replace(/(?<![⟦\d.])(\d+(?:\.\d+)?)\s*(?:سم|سنتي|سنتيمتر|سانتي|cm)(?![ء-يA-Za-z])/gi, (m, v) => ` ${+v / 100}م `);
   s = s.replace(/(?<![⟦\d.])(\d+(?:\.\d+)?)\s*(?:مم|ملي|mm)(?![ء-يA-Za-z])/gi, (m, v) => ` ${+v / 1000}م `);
@@ -2680,7 +2681,7 @@ function parseCmd(txt) {
     [/^(\d+(?:\.\d+)?)م(?![ء-ي])/, m => ({ t: 'D', v: +m[1] })],
     [/^-\s*(?=\d+(?:\.\d+)?م(?![ء-ي]))/, () => ({ t: 'S', v: -1 })],
     [/^\+/, () => ({ t: 'S', v: 1 })],
-    [new RegExp(`^(?:ناحيه|ناحيت|لناحيه|جهه|جهت|لجهه|اتجاه|باتجاه|نحو|towards?)\\s*(?:(?:ال)?(?:اكس|محور|axis)\\s*)?([A-Za-z]{1,2}'?|\\d{1,3}[A-Za-z]?)(?![A-Za-z\\d])`, 'i'), m => ({ t: 'R', v: normLbl(m[1]) })],
+    [new RegExp(`^(?:[لب]?(?:ناحيه|ناحيت|ناحيتي|نحيه|نحيت|تحيه|ناحي|ناحيا|نواحي|جهه|جهت|اتجاه)|نحو|نحوه|نحيه|towards?)\\s*(?:(?:ال)?(?:اكس|محور|axis)\\s*)?(?:ال\\s*)?⟦?([A-Za-z]{1,2}'?|\\d{1,3}[A-Za-z]?)⟧?(?![A-Za-z\\d])`, 'i'), m => ({ t: 'R', v: normLbl(m[1]) })],
     [new RegExp(`^(?:جوه|جوا|لجوه|لجوا|للداخل|داخل|inside|in)(?![${AR}A-Za-z])`, 'i'), () => ({ t: 'R', v: 'in' })],
     [new RegExp(`^(?:بره|برا|لبره|لبرا|للخارج|خارج|outside|out)(?![${AR}A-Za-z])`, 'i'), () => ({ t: 'R', v: 'out' })],
     [new RegExp(`^(?:زايد|زائد|بزياده|plus)(?![${AR}A-Za-z])`, 'i'), () => ({ t: 'S', v: 1 })],
@@ -2697,14 +2698,19 @@ function parseCmd(txt) {
   // تجميع: محور + إزاحته
   const ex = []; let cur = null, pend = null, last = null, groups = [[]];
   const offOf = () => { if (cur && (last === 'L' || last === 'O' || last === 'S' || last === 'D' || last === 'R')) return cur.off || (cur.off = { v: null, sign: 0, dir: null }); return pend || (pend = { v: null, sign: 0, dir: null }); };
-  for (const k of toks) {
-    if (k.t === 'N' && (last === 'O' || last === 'S') && (offOf().v == null)) { offOf().v = parseFloat(k.v); last = 'D'; continue; }
+  const dLater = i => { for (let j = i + 1; j < toks.length; j++) { if (toks[j].t === 'D') return true; if (toks[j].t === 'L' || toks[j].t === 'N') return false; } return false; };
+  for (let ti = 0; ti < toks.length; ti++) { const k = toks[ti];
+    if (k.t === 'N' && (last === 'O' || last === 'S') && !dLater(ti) && (offOf().v == null)) { offOf().v = parseFloat(k.v); last = 'D'; continue; }
     if (k.t === 'N' || k.t === 'L') { const l = normLbl(k.v); cur = { lbl: l, off: pend }; pend = null; ex.push(cur); groups[groups.length - 1].push(cur); last = 'L'; continue; }
-    if (k.t === 'O') { offOf(); last = 'O'; continue; }
+    if (k.t === 'O') { offOf().kw = true; last = 'O'; continue; }
     if (k.t === 'S') { offOf().sign = k.v; last = 'S'; continue; }
     if (k.t === 'D') { const o = offOf(); if (o.v == null) o.v = k.v; else if (pend == null) { pend = { v: k.v, sign: 0, dir: null }; } last = 'D'; continue; }
     if (k.t === 'R') { const o = cur ? (cur.off || (cur.off = { v: null, sign: 0, dir: null })) : offOf(); o.dir = k.v; last = 'R'; continue; }
     if (k.t === 'F' || k.t === 'T') { if (groups[groups.length - 1].length) groups.push([]); cur = null; last = k.t; continue; }
+  }
+  // «افست B ... C متر» من غير كلمة ناحية: يبقى أوفست B ناحية C
+  if (ex.length === 2 && isNumL(ex[0].lbl) === isNumL(ex[1].lbl) && ex[0].off && !ex[0].off.dir && ex[1].off && !ex[1].off.kw && !ex[1].off.sign && !ex[1].off.dir) {
+    ex[0].off.dir = ex[1].lbl; if (ex[0].off.v == null) ex[0].off.v = ex[1].off.v; ex[1].off = null;
   }
   for (const e of ex) if (e.off && e.off.v == null) { e.off.v = 1; e.off.dflt = true; }
   // تكوين النقط: محور حروف + محور أرقام
@@ -2755,7 +2761,7 @@ function runAsk(q) {
   if (!c.pts.length) {
     if (c.singles.length >= 2 && isNumL(c.singles[0].lbl) === isNumL(c.singles[1].lbl)) {
       const [e1, e2] = c.singles; const RR = pickGrid([e1.lbl, e2.lbl], c.zone); if (RR.err) return axesErr(RR);
-      const a = X_inG(e1.lbl, RR.g), b = X_inG(e2.lbl, RR.g), m = axMid(b);
+      const a = nearestAx(e1.lbl, RR.g, RR.a.x, RR.a.y), am = axMid(a), b = nearestAx(e2.lbl, RR.g, am.x, am.y), m = axMid(b);
       let d = Math.abs(axSd(a, m.x, m.y));
       const u = axU(a), w = axU(b); const ang = Math.abs(u.ux * w.uy - u.uy * w.ux);
       const pA = { x: m.x - axSd(a, m.x, m.y) * u.nx, y: m.y - axSd(a, m.x, m.y) * u.ny };
@@ -2844,17 +2850,23 @@ function offsetAxes(c) {
   const X = buildAxes(); snapshot();
   const made = [];
   for (const e of es) {
-    const a = X.list.filter(z => z.g === RR.g && z.lbl === e.lbl).sort((p, q) => U.dist2(q.A, q.B) - U.dist2(p.A, p.B))[0]; if (!a) continue;
+    const a = nearestAx(e.lbl, RR.g, RR.a.x, RR.a.y); if (!a) continue;
     const sg = offSigns(e, a, RR.g), u = axU(a);
     const mk = s => [{ x: a.A.x + u.nx * s * e.off.v, y: a.A.y + u.ny * s * e.off.v }, { x: a.B.x + u.nx * s * e.off.v, y: a.B.y + u.ny * s * e.off.v }];
     const o = { t: 'line', v: mk(sg[0]) }; S.objs.push(o); made.push({ e, a, o, sg, i: 0, mk });
   }
   if (!made.length) return toast('مش لاقي المحور');
   changed();
-  const b = RR.G.bb; S.flash = null; zoomToXY((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.max(b[2] - b[0], b[3] - b[1]));
+  { const bx = made.flatMap(m => m.o.v); const xs = bx.map(p => p.x), ys = bx.map(p => p.y); S.flash = null; zoomToXY((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.3); }
   const show = () => showResult(`📏 أوفست${c.zone ? ' (' + c.zone + ')' : ''}`, made.map(m => [`محور ${m.e.lbl}`, `${fmtN(m.e.off.v)} م ${sideName(m.e, m.a, m.sg[m.i % m.sg.length], RR.g)}${m.e.off.dflt ? ' (اعتبرتها 1 م)' : ''}`]),
     [{ t: 'تمام', pri: true, fn: hideResult }, ...made.filter(m => m.sg.length > 1).map(m => ({ t: `⇄ ناحية ${m.e.lbl} التانية`, fn: () => { m.i++; m.o.v = m.mk(m.sg[m.i % m.sg.length]); changed(); show(); } })), { t: '↶ تراجع', fn: () => { undo(); hideResult(); } }]);
   show();
+}
+// أقرب محور بالاسم ده في الشبكة لنقطة (لما الشبكة فيها كذا فيلا متوصلة)
+function nearestAx(l, g, x, y) {
+  let best = null, bd = Infinity;
+  for (const z of buildAxes().by.get(l) || []) { if (z.g !== g) continue; const dx = z.B.x - z.A.x, dy = z.B.y - z.A.y, L2 = dx * dx + dy * dy || 1; const t = Math.max(0, Math.min(1, ((x - z.A.x) * dx + (y - z.A.y) * dy) / L2)); const d = Math.hypot(z.A.x + t * dx - x, z.A.y + t * dy - y); if (d < bd) { bd = d; best = z; } }
+  return best;
 }
 const X_inG = (l, g) => (buildAxes().by.get(l) || []).find(a => a.g === g);
 function zoomToXY(x, y, span) {
