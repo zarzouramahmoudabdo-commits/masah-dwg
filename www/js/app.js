@@ -2511,7 +2511,7 @@ function buildAxes() {
       if (off > c.r * 0.35) continue;
       if (!best || len > best.len) best = { A: Pn, B: Pf, len, pi };
     }
-    if (best) axes.push({ lbl: normLbl(c.t.s), A: best.A, B: best.B, pi: best.pi, cx: c.x, cy: c.y });
+    if (best) axes.push({ lbl: normLbl(c.t.s), A: best.A, B: best.B, pi: best.pi, cx: c.x, cy: c.y, bL: D.polys[c.i].L, tL: c.t.L, lL: D.polys[best.pi].L });
   }
   // دمج المحور اللي ليه دايرتين (نفس الخط)
   const seen = new Set(), out = [];
@@ -2644,7 +2644,7 @@ const AR = '\\u0621-\\u064A';
 const WB = w => new RegExp(`(?<![${AR}A-Za-z])(?:${w})(?![${AR}A-Za-z])`, 'g');
 const NUMW = [['حداشر|احداشر', 11], ['اتناشر|اطناشر', 12], ['تلتاشر|تلطاشر', 13], ['اربعتاشر|اربعطاشر', 14], ['خمستاشر|خمسطاشر', 15], ['ستاشر|سطاشر', 16], ['سبعتاشر|سبعطاشر', 17], ['تمنتاشر|تمنطاشر', 18], ['تسعتاشر|تسعطاشر', 19], ['عشرين', 20],
   ['واحد|واحده|وحده', 1], ['اتنين|اثنين|اتنان|اثنان', 2], ['تلاته|ثلاثه|تلات|ثلاث', 3], ['اربعه|اربع', 4], ['خمسه|خمس', 5], ['سته', 6], ['سبعه|سبع', 7], ['تمانيه|ثمانيه|تمن|تمان', 8], ['تسعه|تسع', 9], ['عشره|عشر', 10]];
-const LETW = [['ايه|اية|ايي|اا', 'A'], ['اي|ئي', 'E'], ['بي|بى', 'B'], ['سي|سى', 'C'], ['دي', 'D'], ['اف', 'F'], ['جي', 'G'], ['اتش|اتشن', 'H'], ['ار', 'R'], ['تي', 'T'], ['اكس', 'X'], ['واي', 'Y'], ['كيه|كاي', 'K'], ['جيه|جاي', 'J'], ['زد|زي', 'Z'], ['بيه', 'P'], ['اس', 'S'], ['دبليو', 'W'], ['كيو', 'Q']];
+const LETW = [['ايه|اية|ايي|اا', 'A'], ['اي|ئي', 'E'], ['بي|بى', 'B'], ['سي|سى', 'C'], ['دي', 'D'], ['اف', 'F'], ['جي', 'G'], ['اتش|اتشن', 'H'], ['ار', 'R'], ['تي', 'T'], ['واي', 'Y'], ['كيه|كاي', 'K'], ['جيه|جاي', 'J'], ['زد|زي', 'Z'], ['بيه', 'P'], ['اس', 'S'], ['دبليو', 'W'], ['كيو', 'Q']];
 function normCmd(txt) {
   let s = ' ' + String(txt).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٫]/g, '.').replace(/(\d),(\d)/g, '$1.$2')
     .replace(/[ً-ْـ]/g, '').replace(/[إأآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى(?![ء-ي])/g, 'ي').replace(/[–—_]/g, '-').replace(/[«»"]/g, ' ') + ' ';
@@ -2663,24 +2663,29 @@ function parseCmd(txt) {
   s = s.replace(WB('النقطه دي|المحور دي|دي النقطه|ده|دا|دى'), ' ');
   // الأرقام بالكلام
   for (const [w, n] of NUMW) s = s.replace(WB(`(?:ل|و|ب)?(?:${w})`), m => ' ' + (/^[لوب]/.test(m) && !new RegExp(`^(?:${w})$`).test(m) ? m[0] + ' ' : '') + n + ' ');
+  s = s.replace(WB('(?:ب)?كام\\s*(?:متر|م)'), ' كام ');
+  // رقم بعد كلمة «محور/اكس» = اسم محور مش مسافة
+  s = s.replace(new RegExp(`((?:^|\\s)(?:لل|ال|ل|بال|و)?(?:محور|اكس|axis|grid)\\s+)(\\d{1,3}[A-Za-z]?'?)(?![\\d.])`, 'gi'), (m, a, n) => a + '⟦' + n + '⟧ ');
   // المسافات
-  s = s.replace(/(\d+(?:\.\d+)?)\s*(?:سم|سنتي|سنتيمتر|سانتي|cm)(?![ء-يA-Za-z])/gi, (m, v) => ` ${+v / 100}م `);
-  s = s.replace(/(\d+(?:\.\d+)?)\s*(?:مم|ملي|mm)(?![ء-يA-Za-z])/gi, (m, v) => ` ${+v / 1000}م `);
-  s = s.replace(/(\d+(?:\.\d+)?)\s*(?:متر|مترات|م|m|meter)\s*(?:و\s*|)(نص|ربع)(?![ء-ي])/gi, (m, v, f) => ` ${+v + (f === 'نص' ? 0.5 : 0.25)}م `);
-  s = s.replace(/(\d+(?:\.\d+)?)\s*(?:متر|مترات|م|m|meter|meters)(?![ء-يA-Za-z])/gi, (m, v) => ` ${v}م `);
+  s = s.replace(/(?<![⟦\d.])(\d+(?:\.\d+)?)\s*(?:سم|سنتي|سنتيمتر|سانتي|cm)(?![ء-يA-Za-z])/gi, (m, v) => ` ${+v / 100}م `);
+  s = s.replace(/(?<![⟦\d.])(\d+(?:\.\d+)?)\s*(?:مم|ملي|mm)(?![ء-يA-Za-z])/gi, (m, v) => ` ${+v / 1000}م `);
+  s = s.replace(/(?<![⟦\d.])(\d+(?:\.\d+)?)\s*(?:متر|مترات|م|m|meter)\s*(?:و\s*|)(نص|ربع)(?![ء-ي])/gi, (m, v, f) => ` ${+v + (f === 'نص' ? 0.5 : 0.25)}م `);
+  s = s.replace(/(?<![⟦\d.])(\d+(?:\.\d+)?)\s*(?:متر|مترات|م|m|meter|meters)(?![ء-يA-Za-z])/gi, (m, v) => ` ${v}م `);
   s = s.replace(WB('مترين\\s*و\\s*نص'), ' 2.5م ').replace(WB('متر\\s*و\\s*نص'), ' 1.5م ').replace(WB('متر\\s*الا\\s*ربع'), ' 0.75م ').replace(WB('مترين'), ' 2م ').replace(WB('(?:نص|نصف)\\s*متر'), ' 0.5م ').replace(WB('ربع\\s*متر'), ' 0.25م ').replace(WB('متر'), ' 1م ');
   // أسماء الحروف بالعربي
   for (const [w, L] of LETW) s = s.replace(WB(`(?:ل|و)?(?:${w})`), m => { const pre = /^[لو]/.test(m) && !new RegExp(`^(?:${w})$`).test(m) ? m[0] + ' ' : ''; return ' ' + pre + L + ' '; });
   // التقطيع
   const toks = []; const R = [
+    [/^⟦([^⟧]+)⟧/, m => ({ t: 'L', v: m[1].toUpperCase() })],
     [/^(\d+(?:\.\d+)?)م(?![ء-ي])/, m => ({ t: 'D', v: +m[1] })],
     [/^-\s*(?=\d+(?:\.\d+)?م(?![ء-ي]))/, () => ({ t: 'S', v: -1 })],
     [/^\+/, () => ({ t: 'S', v: 1 })],
-    [new RegExp(`^(?:ناحيه|ناحيت|لناحيه|جهه|جهت|لجهه|اتجاه|باتجاه|نحو|towards?)\\s*([A-Za-z]{1,2}'?|\\d{1,3}[A-Za-z]?)(?![A-Za-z\\d])`, 'i'), m => ({ t: 'R', v: normLbl(m[1]) })],
+    [new RegExp(`^(?:ناحيه|ناحيت|لناحيه|جهه|جهت|لجهه|اتجاه|باتجاه|نحو|towards?)\\s*(?:(?:ال)?(?:اكس|محور|axis)\\s*)?([A-Za-z]{1,2}'?|\\d{1,3}[A-Za-z]?)(?![A-Za-z\\d])`, 'i'), m => ({ t: 'R', v: normLbl(m[1]) })],
     [new RegExp(`^(?:جوه|جوا|لجوه|لجوا|للداخل|داخل|inside|in)(?![${AR}A-Za-z])`, 'i'), () => ({ t: 'R', v: 'in' })],
     [new RegExp(`^(?:بره|برا|لبره|لبرا|للخارج|خارج|outside|out)(?![${AR}A-Za-z])`, 'i'), () => ({ t: 'R', v: 'out' })],
     [new RegExp(`^(?:زايد|زائد|بزياده|plus)(?![${AR}A-Za-z])`, 'i'), () => ({ t: 'S', v: 1 })],
     [new RegExp(`^(?:ناقص|minus)(?![${AR}A-Za-z])`, 'i'), () => ({ t: 'S', v: -1 })],
+    [new RegExp(`^[${AR}]*فس(?:ي)?ت[${AR}]*(?![${AR}A-Za-z])`), () => ({ t: 'O' })],
     [new RegExp(`^(?:[وب]?(?:اوفست|اوف ست|افست|متافست|متاوفست|مافست|ماوفست|متافسته|اوفسيت|مزاح|مزاحه|ازاحه|بازاحه|مزحزح|بعيد|بعيده|offset|off))(?![${AR}A-Za-z])`, 'i'), () => ({ t: 'O' })],
     [new RegExp(`^(?:من|from)(?![${AR}A-Za-z])`, 'i'), () => ({ t: 'F' })],
     [new RegExp(`^(?:الي|لحد|لغايه|حتي|لعند|to|->|→|←|ل)(?![${AR}A-Za-z])`, 'i'), () => ({ t: 'T' })],
@@ -2714,7 +2719,7 @@ function axesErr(RR) {
   if (RR.near) { const b = RR.near.bb; S.flash = null; zoomToXY((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.max(b[2] - b[0], b[3] - b[1])); showResult('المحور مش موجود', [['', RR.err], ['المحاور الموجودة', RR.labs]], []); return; }
   toast(RR.err, 4500);
 }
-const ASK_HELP = '<div class="muted" style="line-height:1.9;margin:4px 0 8px">اكتب بأي طريقة، مثلاً:<br>• هاتلي احداثي A-1 في فيلا 266<br>• ايه متأفست متر مع واحد فيلا 266<br>• سي زايد نص متر مع 3 ناقص متر 266<br>• C اوفست متر ناحية B مع 2<br>• المسافة من A-1 لحد A-4 في 266<br>• كام متر بين محور A و E<br>• وديني لـ بي اتنين في 266<br>من غير رقم الفيلا بياخد الأقرب لنص الشاشة</div>';
+const ASK_HELP = '<div class="muted" style="line-height:1.9;margin:4px 0 8px">اكتب بأي طريقة، مثلاً:<br>• هاتلي احداثي A-1 في فيلا 266<br>• ايه متأفست متر مع واحد فيلا 266<br>• سي زايد نص متر مع 3 ناقص متر 266<br>• C اوفست متر ناحية B مع 2<br>• المسافة من A-1 لحد A-4 في 266<br>• كام متر بين محور A و E<br>• افست اكس B ناحية اكس A متر<br>• فلتر اللوحة وخلي الاكسات ومسمياتها واسم الفيلا بس<br>• رجع اللوحة<br>• وديني لـ بي اتنين في 266<br>من غير رقم الفيلا بياخد الأقرب لنص الشاشة</div>';
 async function askAxes(pre) {
   if (!S.D) return toast('افتح لوحة الأول');
   const X = buildAxes();
@@ -2740,8 +2745,12 @@ async function voiceAsk(btn) {
   } finally { if (btn) { btn.textContent = o; btn.disabled = false; } }
 }
 function runAsk(q) {
+  const nq = normCmd(q);
+  if (/(?:رجع|ارجع|رجعلي|اظهر|ظهر|ظهرلي|الغي|لغي|شيل)\s*(?:ال)?(?:فلتر|فلتره|اللوحه|كل الطبقات|الطبقات|كل حاجه)/.test(nq)) { layOn(); return; }
+  if (/فلتر|نضف|نظف|نضيف|filter|(?:اخفي|اقفل|شيل)\s*(?:كل|الباقي|اي حاجه)/i.test(nq)) return filterAsk(nq);
   const c = parseCmd(q);
   const zt = c.zone ? ` (${c.zone})` : '';
+  if (!c.pts.length && c.singles.some(e => e.off)) return offsetAxes(c);
   // مسافة بين محورين متوازيين
   if (!c.pts.length) {
     if (c.singles.length >= 2 && isNumL(c.singles[0].lbl) === isNumL(c.singles[1].lbl)) {
@@ -2799,6 +2808,54 @@ function runAsk(q) {
   };
   show2();
 }
+// فلترة اللوحة: يسيب المحاور/أسماءها/أرقام الفلل/النقط بس
+function filterAsk(nq) {
+  const D = S.D, X = buildAxes(); if (!D) return toast('افتح لوحة الأول');
+  const want = { ax: /محاور|محور|اكس|axis|axes|grid|جريد/i.test(nq), lb: /مسمي|اسماء|اسامي|ترقيم|labels?/i.test(nq), vl: /فيلا|فلل|فيلل|فلات|مباني|مبني|عمارات|عماره|بلوك|قطع|plot|villa/i.test(nq), pt: /نقط|نقاط|بوينت|points?/i.test(nq) };
+  if (!want.ax && !want.lb && !want.vl && !want.pt) want.ax = want.lb = want.vl = true;
+  if (want.ax) want.lb = true;
+  const keep = new Set(), why = [];
+  const cntL = f => { const m = new Map(); for (const a of X.list) m.set(a[f], (m.get(a[f]) || 0) + 1); return [...m].filter(([, n]) => n >= Math.max(5, X.list.length * 0.02)).map(([L]) => L); };
+  const add = (Ls, w) => { let k = 0; for (const L of Ls) if (!keep.has(L)) { keep.add(L); k++; } if (Ls.length) why.push(w); };
+  if (want.ax && X.list.length) add([...cntL('lL'), ...cntL('bL')], 'المحاور');
+  if (want.lb && X.list.length) add(cntL('tL'), 'أسماء المحاور');
+  if (want.vl) {
+    const st = new Map();
+    for (const t of D.texts) { let o = st.get(t.L); if (!o) st.set(t.L, o = { n: 0, num: 0, h: [] }); o.n++; if (/^[A-Z]{0,2}-?\d{2,5}[A-Z]?$/i.test(t.s.trim())) { o.num++; o.h.push(t.h); } }
+    const axT = new Set(cntL('tL'));
+    const vl = [...st].filter(([L, o]) => !axT.has(L) && o.num >= 5 && o.num / o.n > 0.8 && o.h.sort((a, b) => a - b)[o.h.length >> 1] >= 0.4).map(([L]) => L);
+    add(vl, 'أرقام الفلل');
+  }
+  if (want.pt) {
+    const pl = new Set(D.dots.map(d => d.L)); const dp = D.layers.findIndex(l => /^defpoints$/i.test(l.name)); pl.delete(dp);
+    D.layers.forEach((l, i) => { if (/node|point|pnt|نقط/i.test(l.name)) pl.add(i); });
+    add([...pl], 'النقط');
+  }
+  if (!keep.size) return toast('مش لاقي طبقات بالمواصفات دي في اللوحة');
+  layPush(); D.layers.forEach((l, i) => l.visible = keep.has(i)); redraw(); saveProjectSoon();
+  showResult('🧹 فلترة اللوحة', [['اللي فاضل', why.join(' + ')], ['الطبقات', `${keep.size} من ${D.layers.length}`], ['', '\u2066' + [...keep].map(i => D.layers[i].name).slice(0, 8).join('، ') + (keep.size > 8 ? '…' : '') + '\u2069']],
+    [{ t: '↩ رجوع', fn: () => { layPrev(); hideResult(); } }, { t: 'كل الطبقات', fn: () => { layOn(); hideResult(); } }]);
+}
+// أوفست محور: يرسم خط موازي للمحور بالمسافة والناحية المطلوبة
+function offsetAxes(c) {
+  const es = c.singles.filter(e => e.off);
+  const labels = [...new Set(es.flatMap(e => [e.lbl, ...(e.off.dir && e.off.dir !== 'in' && e.off.dir !== 'out' ? [e.off.dir] : [])]))];
+  const RR = pickGrid(labels, c.zone); if (RR.err) return axesErr(RR);
+  const X = buildAxes(); snapshot();
+  const made = [];
+  for (const e of es) {
+    const a = X.list.filter(z => z.g === RR.g && z.lbl === e.lbl).sort((p, q) => U.dist2(q.A, q.B) - U.dist2(p.A, p.B))[0]; if (!a) continue;
+    const sg = offSigns(e, a, RR.g), u = axU(a);
+    const mk = s => [{ x: a.A.x + u.nx * s * e.off.v, y: a.A.y + u.ny * s * e.off.v }, { x: a.B.x + u.nx * s * e.off.v, y: a.B.y + u.ny * s * e.off.v }];
+    const o = { t: 'line', v: mk(sg[0]) }; S.objs.push(o); made.push({ e, a, o, sg, i: 0, mk });
+  }
+  if (!made.length) return toast('مش لاقي المحور');
+  changed();
+  const b = RR.G.bb; S.flash = null; zoomToXY((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.max(b[2] - b[0], b[3] - b[1]));
+  const show = () => showResult(`📏 أوفست${c.zone ? ' (' + c.zone + ')' : ''}`, made.map(m => [`محور ${m.e.lbl}`, `${fmtN(m.e.off.v)} م ${sideName(m.e, m.a, m.sg[m.i % m.sg.length], RR.g)}${m.e.off.dflt ? ' (اعتبرتها 1 م)' : ''}`]),
+    [{ t: 'تمام', pri: true, fn: hideResult }, ...made.filter(m => m.sg.length > 1).map(m => ({ t: `⇄ ناحية ${m.e.lbl} التانية`, fn: () => { m.i++; m.o.v = m.mk(m.sg[m.i % m.sg.length]); changed(); show(); } })), { t: '↶ تراجع', fn: () => { undo(); hideResult(); } }]);
+  show();
+}
 const X_inG = (l, g) => (buildAxes().by.get(l) || []).find(a => a.g === g);
 function zoomToXY(x, y, span) {
   if (span) S.view.s = Math.min(Math.max(Math.min(W, H) * 0.6 / Math.max(span, 1), 0.01), 400); else S.view.s = Math.max(S.view.s, Math.min(W, H) / 40);
@@ -2833,7 +2890,7 @@ async function createProject(name, dw) {
   PJ.unshift(m); await savePJ(); return id;
 }
 let projT;
-function saveProjectSoon() { if (!S.pid) return; clearTimeout(projT); projT = setTimeout(() => saveProject(false), 700); }
+function saveProjectSoon() { if (!S.pid) return; S.dirty = true; clearTimeout(projT); projT = setTimeout(() => saveProject(false), 700); }
 async function saveProject(thumb) {
   clearTimeout(projT);
   const m = pjMeta(S.pid); if (!m) return;
@@ -2878,6 +2935,9 @@ async function openProject(id) {
   }
   if (pr.view && pr.view.s > 0 && isFinite(pr.view.cx)) S.view = { cx: pr.view.cx, cy: pr.view.cy, s: pr.view.s }; else zoomExtents();
   updateEmpty(); redraw();
+  // نسخة من حالة المشروع وقت الفتح — عشان «تجاهل التعديلات» عند الخروج
+  try { S.orig = JSON.stringify({ points: S.points, objs: S.objs, gone: S.gone, crs: S.crs, show: S.show, hidden: S.D ? S.D.layers.filter(l => !l.visible).map(l => l.name) : [] }); } catch { S.orig = null; }
+  S.dirty = false;
   return okD;
 }
 async function openDrawingProject(f, kind) {
@@ -2904,8 +2964,20 @@ async function deleteProject(id, silent) {
   PJ = PJ.filter(p => p.id !== id); await savePJ(); await ST.del('dwg:' + id); await ST.del('proj:' + id); await ST.del('src:' + id);
   if (!silent) { toast('تم حذف المشروع'); renderHome(); }
 }
-async function goHome() {
+async function goHome(force) {
+  if (S.pid && S.dirty && S.orig && !force) {
+    const m = await menu('حفظ التعديلات؟', [{ ic: '💾', t: 'حفظ التعديلات', sub: 'اللي عملته على اللوحة يفضل محفوظ', v: 'save' }, { ic: '🗑️', t: 'تجاهل التعديلات', sub: 'ترجع زي ما كانت وقت ما فتحتها', v: 'drop' }, { ic: '↩️', t: 'إلغاء — كمّل شغل', v: 'cancel' }]);
+    if (!m || m.v === 'cancel') return;
+    if (m.v === 'drop') {
+      clearTimeout(projT);
+      const o = JSON.parse(S.orig);
+      S.points = o.points || []; S.objs = o.objs || []; S.gone = o.gone || []; S.crs = o.crs || null; if (o.show) S.show = o.show;
+      if (S.D) { const h = new Set(o.hidden || []); S.D.layers.forEach(l => l.visible = !h.has(l.name)); }
+      reindex(); toast('اتجاهلت التعديلات');
+    }
+  }
   if (S.pid) { hideResult(); S.flash = null; render(); await saveProject(true); }
+  S.dirty = false; S.orig = null;
   S.pid = null; resetState(); closeSheet(); showHome();
 }
 function showHome() { $('#home').hidden = false; renderHome(); }
