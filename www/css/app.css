@@ -178,3 +178,4 @@ html.light #promptTxt{color:#0d3d35}
 .nv-btns button{flex:1;border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:9px 4px;font-size:13px}
 html.light #navCard{background:rgba(255,255,255,.97);border-color:#a8d8cc}
 html.light .nv-d{color:#123} html.light .nv-dir{color:#0d3d35}
+.vqs{background:var(--card2,rgba(255,255,255,.05));border:1px solid var(--line,rgba(255,255,255,.1));border-radius:10px;padding:10px;margin-bottom:8px;line-height:1.7;font-size:14px}

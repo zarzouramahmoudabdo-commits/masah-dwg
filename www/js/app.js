@@ -8,6 +8,7 @@ import * as N from './native.js';
 import * as ST from './store.js';
 import * as UP from './update.js';
 import * as GEO from './geo.js';
+import Delaunator from './lib/delaunator.js';
 
 const $ = s => document.querySelector(s);
 const cv = $('#cv'); let ctx = cv.getContext('2d');
@@ -192,7 +193,7 @@ function changed(snap = true) {
   updateEmpty(); redraw();
   saveProjectSoon();
 }
-function updateEmpty() { $('#empty').style.display = (S.D || S.points.length || S.objs.length) ? 'none' : 'flex'; }
+function updateEmpty() { $('#empty').style.display = (S.D || S.points.length || S.objs.length || (typeof VQ !== 'undefined' && VQ.map)) ? 'none' : 'flex'; }
 
 // ================= الالتقاط =================
 const snapR = () => (S.lastPtr === 'mouse' ? 14 : 26);
@@ -283,6 +284,7 @@ function renderBase() {
   const light = S.set.light;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = light ? '#ffffff' : '#14181e'; ctx.fillRect(0, 0, W, H);
+  drawVQ();
   const V = S.view; const D = S.D;
   const adj = c => light ? (c === '#ffffff' ? '#000000' : c === '#ffff00' ? '#b59a00' : c) : (c === '#000000' ? '#ffffff' : c);
   if (D && S.show.drawing) {
@@ -1496,6 +1498,7 @@ document.addEventListener('click', async e => {
   else if (a === 'help') helpSheet();
   else if (a === 'crsconv') crsConvert();
   else if (a === 'gpsnav') navMenu();
+  else if (a === 'vq') vqOpen();
   else if (a === 'ask') askAxes();
   else if (a === 'askv') { if (!S.D) return toast('افتح لوحة الأول'); voiceAsk().then(t => { if (t) askAxes(t); }); }
   else if (a === 'backup') backupAll();
@@ -1792,7 +1795,7 @@ const CATS = [
   { k: 'measure', ic: '📏', t: 'قياس', items: [['act', 'ask', '💬', 'اسأل المحاور'], ['act', 'askv', '🎤', 'اسأل بالصوت'], ['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
   { k: 'dim', ic: '↔️', t: 'البعد', items: [['tool', 'dim', '↗', 'محاذاة'], ['tool', 'dimlin', '↔', 'خطي'], ['tool', 'dimang', '∡', 'زاوي'], ['tool', 'dimrad', '◔', 'نصف القطر'], ['tool', 'dimdia', '⌀', 'القطر']] },
   { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'style', '🎨', 'شكل النقط']] },
-  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '💬', 'اسأل المحاور'], ['act', 'askv', '🎤', 'اسأل بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['tool', 'vol', '⛰️', 'حفر وردم'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
+  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '💬', 'اسأل المحاور'], ['act', 'askv', '🎤', 'اسأل بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
   { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'backup', '🛟', 'نسخة احتياطية'], ['act', 'help', '❓', 'الدليل']] }
 ];
 let openCat = null;
@@ -2313,6 +2316,360 @@ async function volCalc(B) {
   busy(false);
   const z = pts.map(p => p.z);
   showResult('الحفر والردم', [['عدد النقط', String(pts.length)], ['أعلى / أقل منسوب', `${fmt(Math.max(...z))} / ${fmt(Math.min(...z))}`], ['متوسط المنسوب', fmt(z.reduce((a, b) => a + b, 0) / z.length)], ['منسوب التصميم', fmt(L)], ['المساحة', `${fmt(area)} م²`], ['🔻 حفر', `${fmt(cut)} م³`], ['🔺 ردم', `${fmt(fill)} م³`], ['الصافي', Math.abs(cut - fill) < 0.01 ? 'متعادل' : `${fmt(Math.abs(cut - fill))} م³ ${cut > fill ? 'زيادة حفر' : 'زيادة ردم'}`]]);
+}
+
+// ================= كميات بين رفعين (سطح لسطح — TIN مع TIN بالظبط) =================
+// الطريقة: سطح مثلثات لكل رفع، وتقاطع كل مثلث من الأول مع كل مثلث من التاني (+ الحدود)
+// جوه كل قطعة السطحين خطيين فالفرق خطي ← حجم الحفر والردم بالظبط من غير تقريب شبكة
+const VQ = { A: null, B: null, opt: { z0: true, trim: false, trimK: 0, bnd: 'auto', base: 'B' }, bnd: null, map: null, res: null };
+function vqClean(raw, z0) {
+  const m = new Map(); let noZ = 0, dup = 0;
+  for (const p of raw) {
+    const x = +p.e, y = +p.n, z = +p.z;
+    if (!isFinite(x) || !isFinite(y)) continue;
+    if (!isFinite(z) || (z0 && z === 0)) { noZ++; continue; }
+    const k = Math.round(x * 1000) + ',' + Math.round(y * 1000);
+    const o = m.get(k); if (o) { o.z = (o.z * o.n + z) / (o.n + 1); o.n++; dup++; } else m.set(k, { x, y, z, n: 1, id: p.id });
+  }
+  return { pts: [...m.values()], noZ, dup };
+}
+// سطح مثلثات + قص المثلثات الطويلة على الأطراف
+function vqTIN(pts, ox, oy, trimOn, trimK) {
+  const n = pts.length; const X = new Float64Array(n), Y = new Float64Array(n), Z = new Float64Array(n);
+  const co = new Float64Array(n * 2);
+  for (let i = 0; i < n; i++) { X[i] = pts[i].x - ox; Y[i] = pts[i].y - oy; Z[i] = pts[i].z; co[2 * i] = X[i]; co[2 * i + 1] = Y[i]; }
+  const d = new Delaunator(co); const T = d.triangles, HE = d.halfedges, nt = T.length / 3;
+  const el = (a, b) => Math.hypot(X[a] - X[b], Y[a] - Y[b]);
+  const L = []; for (let e = 0; e < T.length; e++) if (HE[e] < e) L.push(el(T[e], T[e % 3 === 2 ? e - 2 : e + 1]));
+  L.sort((a, b) => a - b); const med = L.length ? L[L.length >> 1] : 1;
+  const alive = new Uint8Array(nt).fill(1);
+  for (let t = 0; t < nt; t++) { const a = T[3 * t], b = T[3 * t + 1], c = T[3 * t + 2]; const ar = (X[b] - X[a]) * (Y[c] - Y[a]) - (X[c] - X[a]) * (Y[b] - Y[a]); if (Math.abs(ar) < 1e-9) alive[t] = 0; }
+  const lim = trimOn ? (trimK > 0 ? trimK : Math.max(med * 10, L[Math.floor(L.length * 0.995)] || 0)) : Infinity;
+  let trimmed = 0;
+  if (isFinite(lim)) {
+    const q = []; for (let e = 0; e < T.length; e++) if (HE[e] === -1) q.push((e / 3) | 0);
+    while (q.length) {
+      const t = q.pop(); if (!alive[t]) continue;
+      const a = T[3 * t], b = T[3 * t + 1], c = T[3 * t + 2];
+      let open = false; for (let k = 0; k < 3; k++) { const o = HE[3 * t + k]; if (o === -1 || !alive[(o / 3) | 0]) open = true; }
+      if (!open || Math.max(el(a, b), el(b, c), el(c, a)) <= lim) continue;
+      alive[t] = 0; trimmed++;
+      for (let k = 0; k < 3; k++) { const o = HE[3 * t + k]; if (o !== -1 && alive[(o / 3) | 0]) q.push((o / 3) | 0); }
+    }
+  }
+  const tri = []; for (let t = 0; t < nt; t++) if (alive[t]) tri.push(T[3 * t], T[3 * t + 1], T[3 * t + 2]);
+  const tr = new Uint32Array(tri), m = tr.length / 3;
+  // معادلة المستوى لكل مثلث z = a x + b y + c
+  const PL = new Float64Array(m * 3), BB = new Float64Array(m * 4); let area = 0;
+  for (let t = 0; t < m; t++) {
+    const i = tr[3 * t], j = tr[3 * t + 1], k = tr[3 * t + 2];
+    const x1 = X[j] - X[i], y1 = Y[j] - Y[i], z1 = Z[j] - Z[i], x2 = X[k] - X[i], y2 = Y[k] - Y[i], z2 = Z[k] - Z[i];
+    const den = x1 * y2 - x2 * y1; const a = (z1 * y2 - z2 * y1) / den, b = (x1 * z2 - x2 * z1) / den;
+    PL[3 * t] = a; PL[3 * t + 1] = b; PL[3 * t + 2] = Z[i] - a * X[i] - b * Y[i];
+    BB[4 * t] = Math.min(X[i], X[j], X[k]); BB[4 * t + 1] = Math.min(Y[i], Y[j], Y[k]); BB[4 * t + 2] = Math.max(X[i], X[j], X[k]); BB[4 * t + 3] = Math.max(Y[i], Y[j], Y[k]);
+    area += Math.abs(den) / 2;
+  }
+  return { X, Y, Z, tr, m, PL, BB, med, lim, trimmed, area, n };
+}
+// قص مضلع محدب بمثلث (أي اتجاه)
+function vqClip(P, ax, ay, bx, by, cx, cy) {
+  const s = ((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) > 0 ? 1 : -1;
+  const E = [[ax, ay, bx, by], [bx, by, cx, cy], [cx, cy, ax, ay]];
+  let out = P;
+  for (const [px, py, qx, qy] of E) {
+    if (out.length < 6) return [];
+    const inp = out; out = [];
+    const ex = qx - px, ey = qy - py; const side = (x, y) => s * (ex * (y - py) - ey * (x - px));
+    const k = inp.length;
+    for (let i = 0; i < k; i += 2) {
+      const x1 = inp[i], y1 = inp[i + 1], j = (i + 2) % k, x2 = inp[j], y2 = inp[j + 1];
+      const d1 = side(x1, y1), d2 = side(x2, y2);
+      if (d1 >= -1e-12) out.push(x1, y1);
+      if ((d1 >= -1e-12) !== (d2 >= -1e-12)) { const t = d1 / (d1 - d2); out.push(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t); }
+    }
+  }
+  return out.length >= 6 ? out : [];
+}
+// حجم ومساحة الجزء الموجب من h الخطي فوق مثلث
+function vqTriVA(x0, y0, h0, x1, y1, h1, x2, y2, h2) {
+  const P = [[x0, y0, h0], [x1, y1, h1], [x2, y2, h2]], poly = [];
+  for (let i = 0; i < 3; i++) { const a = P[i], b = P[(i + 1) % 3]; if (a[2] >= 0) poly.push(a); if ((a[2] < 0) !== (b[2] < 0)) { const t = a[2] / (a[2] - b[2]); poly.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 0]); } }
+  let v = 0, ar = 0;
+  for (let i = 1; i + 1 < poly.length; i++) { const a = poly[0], b = poly[i], c = poly[i + 1]; const s = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2; ar += s; v += s * (a[2] + b[2] + c[2]) / 3; }
+  return [v, ar];
+}
+// تقسيم مضلع الحدود لمثلثات (ear clipping)
+function vqEar(P) {
+  const n = P.length; if (n < 3) return [];
+  let ar = 0; for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n]; ar += a.x * b.y - b.x * a.y; }
+  const idx = [...Array(n).keys()]; if (ar < 0) idx.reverse();
+  const out = []; let guard = 0;
+  const cr = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+  while (idx.length > 3 && guard++ < n * n) {
+    let cut = false;
+    for (let i = 0; i < idx.length; i++) {
+      const a = P[idx[(i + idx.length - 1) % idx.length]], b = P[idx[i]], c = P[idx[(i + 1) % idx.length]];
+      if (cr(a, b, c) <= 1e-12) continue;
+      let inside = false;
+      for (const j of idx) { const p = P[j]; if (p === a || p === b || p === c) continue; if (cr(a, b, p) >= 0 && cr(b, c, p) >= 0 && cr(c, a, p) >= 0) { inside = true; break; } }
+      if (inside) continue;
+      out.push([a, b, c]); idx.splice(i, 1); cut = true; break;
+    }
+    if (!cut) break;
+  }
+  if (idx.length === 3) out.push(idx.map(i => P[i]));
+  return out;
+}
+// الحساب نفسه
+function vqCompute(A, B, opt, bnd) {
+  let ox = 0, oy = 0; for (const p of A.pts) { ox += p.x; oy += p.y; } ox /= A.pts.length; oy /= A.pts.length;
+  ox = Math.round(ox); oy = Math.round(oy);
+  const tA = vqTIN(A.pts, ox, oy, opt.trim, opt.trimK);
+  const tB = B.flat == null ? vqTIN(B.pts, ox, oy, opt.trim, opt.trimK) : null;
+  // الحدود
+  let BT = null;
+  if (bnd && bnd.length > 2) BT = vqEar(bnd.map(p => ({ x: p.x - ox, y: p.y - oy }))).map(([a, b, c]) => ({ a, b, c, bb: [Math.min(a.x, b.x, c.x), Math.min(a.y, b.y, c.y), Math.max(a.x, b.x, c.x), Math.max(a.y, b.y, c.y)] }));
+  // فهرس مكاني لمثلثات الرفع التاني
+  let cs = 1, H = null;
+  if (tB) {
+    cs = Math.max(tB.med * 2, 0.05); H = new Map();
+    for (let t = 0; t < tB.m; t++) { const b = tB.BB.subarray(4 * t, 4 * t + 4); for (let i = Math.floor(b[0] / cs); i <= Math.floor(b[2] / cs); i++) for (let j = Math.floor(b[1] / cs); j <= Math.floor(b[3] / cs); j++) { const k = i * 1048576 + j; let l = H.get(k); if (!l) H.set(k, l = []); l.push(t); } }
+  }
+  const stamp = tB ? new Int32Array(tB.m).fill(-1) : null;
+  const R = { cutV: 0, fillV: 0, cutA: 0, fillA: 0, area: 0, zA: 0, zB: 0, zAmin: Infinity, zAmax: -Infinity, zBmin: Infinity, zBmax: -Infinity, dmax: 0, dmin: 0, cells: 0 };
+  const cells = [];
+  const doPoly = (P, pa, pb) => {
+    const k = P.length / 2;
+    const za = [], zb = [], d = [];
+    for (let i = 0; i < k; i++) {
+      const x = P[2 * i], y = P[2 * i + 1];
+      const a = tA.PL[3 * pa] * x + tA.PL[3 * pa + 1] * y + tA.PL[3 * pa + 2];
+      const b = tB ? tB.PL[3 * pb] * x + tB.PL[3 * pb + 1] * y + tB.PL[3 * pb + 2] : B.flat;
+      za.push(a); zb.push(b); d.push(b - a);
+      if (a < R.zAmin) R.zAmin = a; if (a > R.zAmax) R.zAmax = a; if (b < R.zBmin) R.zBmin = b; if (b > R.zBmax) R.zBmax = b;
+      if (b - a > R.dmax) R.dmax = b - a; if (b - a < R.dmin) R.dmin = b - a;
+    }
+    let ar = 0, dsum = 0;
+    for (let i = 1; i + 1 < k; i++) {
+      const x0 = P[0], y0 = P[1], x1 = P[2 * i], y1 = P[2 * i + 1], x2 = P[2 * i + 2], y2 = P[2 * i + 3];
+      const s = Math.abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)) / 2; if (s < 1e-12) continue;
+      ar += s; R.zA += s * (za[0] + za[i] + za[i + 1]) / 3; R.zB += s * (zb[0] + zb[i] + zb[i + 1]) / 3;
+      const f = vqTriVA(x0, y0, d[0], x1, y1, d[i], x2, y2, d[i + 1]), c = vqTriVA(x0, y0, -d[0], x1, y1, -d[i], x2, y2, -d[i + 1]);
+      R.fillV += f[0]; R.fillA += f[1]; R.cutV += c[0]; R.cutA += c[1];
+      dsum += s * (d[0] + d[i] + d[i + 1]) / 3;
+    }
+    if (ar <= 0) return;
+    R.area += ar; R.cells++;
+    if (cells.length < 120000) cells.push({ P: Float64Array.from(P), d: dsum / ar });
+  };
+  const withBnd = (P, pa, pb, bb) => {
+    if (!BT) return doPoly(P, pa, pb);
+    for (const t of BT) {
+      if (t.bb[0] > bb[2] || t.bb[2] < bb[0] || t.bb[1] > bb[3] || t.bb[3] < bb[1]) continue;
+      const Q = vqClip(P, t.a.x, t.a.y, t.b.x, t.b.y, t.c.x, t.c.y); if (Q.length) doPoly(Q, pa, pb);
+    }
+  };
+  for (let t = 0; t < tA.m; t++) {
+    const i = tA.tr[3 * t], j = tA.tr[3 * t + 1], k = tA.tr[3 * t + 2];
+    const P = [tA.X[i], tA.Y[i], tA.X[j], tA.Y[j], tA.X[k], tA.Y[k]], bb = tA.BB.subarray(4 * t, 4 * t + 4);
+    if (!tB) { withBnd(P, t, -1, bb); continue; }
+    for (let ii = Math.floor(bb[0] / cs); ii <= Math.floor(bb[2] / cs); ii++) for (let jj = Math.floor(bb[1] / cs); jj <= Math.floor(bb[3] / cs); jj++) {
+      const l = H.get(ii * 1048576 + jj); if (!l) continue;
+      for (const u of l) {
+        if (stamp[u] === t) continue; stamp[u] = t;
+        const b = tB.BB; if (b[4 * u] > bb[2] || b[4 * u + 2] < bb[0] || b[4 * u + 1] > bb[3] || b[4 * u + 3] < bb[1]) continue;
+        const a2 = tB.tr[3 * u], b2 = tB.tr[3 * u + 1], c2 = tB.tr[3 * u + 2];
+        const Q = vqClip(P, tB.X[a2], tB.Y[a2], tB.X[b2], tB.Y[b2], tB.X[c2], tB.Y[c2]);
+        if (Q.length) { const qb = [Infinity, Infinity, -Infinity, -Infinity]; for (let q = 0; q < Q.length; q += 2) { if (Q[q] < qb[0]) qb[0] = Q[q]; if (Q[q] > qb[2]) qb[2] = Q[q]; if (Q[q + 1] < qb[1]) qb[1] = Q[q + 1]; if (Q[q + 1] > qb[3]) qb[3] = Q[q + 1]; } withBnd(Q, t, u, qb); }
+      }
+    }
+  }
+  if (R.area > 0) { R.zA /= R.area; R.zB /= R.area; }
+  R.net = R.fillV - R.cutV; R.tA = tA; R.tB = tB; R.ox = ox; R.oy = oy; R.cellsList = cells;
+  return R;
+}
+// قراءة ملف رفع
+async function vqLoadFile(ref) {
+  const f = await pickFile('.sdr,.gsi,.csv,.txt,.xyz,.pts,.asc,.dat,*/*'); if (!f) return null;
+  const text = U.decodeText(f.bytes), fmtName = PT.detectFormat(text, f.name);
+  let raw = [], order = 'NE';
+  const rd = ord => {
+    if (fmtName === 'sdr') { const sd = PT.parseSDR(text); return sd.finish(ord || sd.headerOrder || 'NE').points; }
+    if (fmtName === 'gsi') { const p = PT.parseGSI(text); return ord === 'EN' ? p.map(q => ({ ...q, n: q.e, e: q.n })) : p; }
+    let best = []; for (const o of ['PNEZD', 'PENZD', 'PNEZ', 'PENZ', 'NEZ', 'ENZ']) { const p = PT.parseCSV(text, o); const zc = p.filter(q => +q.z).length; if (zc > best.zc || best.zc == null) { best = p; best.zc = zc; best.o = o; } if (zc === p.length && p.length) break; }
+    return best;
+  };
+  raw = rd();
+  if (fmtName === 'sdr') { const sd = PT.parseSDR(text); order = sd.headerOrder || 'NE'; }
+  // تخمين ترتيب N/E من المرجع (الرفع التاني أو اللوحة أو نقط المشروع)
+  const refE = ref ? { x0: ref.bb[0], y0: ref.bb[1], x1: ref.bb[2], y1: ref.bb[3] } : (S.D ? S.D.ext : (S.points.length ? ptsExt(S.points) : null));
+  let swapped = false;
+  if (refE && PT.guessSwap(raw, refE)) { raw = raw.map(q => ({ ...q, n: q.e, e: q.n })); swapped = true; }
+  return { name: f.name, fmt: fmtName, raw, swapped };
+}
+function vqSurf(name, raw, z0) {
+  const c = vqClean(raw, z0); const P = c.pts;
+  if (P.length < 3) return { err: `«${name}» فيه ${P.length} نقطة بس ليها منسوب — محتاج 3 على الأقل` };
+  const bb = [Infinity, Infinity, -Infinity, -Infinity]; let zmin = Infinity, zmax = -Infinity;
+  for (const p of P) { if (p.x < bb[0]) bb[0] = p.x; if (p.x > bb[2]) bb[2] = p.x; if (p.y < bb[1]) bb[1] = p.y; if (p.y > bb[3]) bb[3] = p.y; if (p.z < zmin) zmin = p.z; if (p.z > zmax) zmax = p.z; }
+  return { name, raw, pts: P, noZ: c.noZ, dup: c.dup, bb, zmin, zmax };
+}
+const vqDesc = s => !s ? '<span class="muted">لسه ماختارتش</span>' : s.flat != null ? `منسوب ثابت <b dir="ltr">${fmt(s.flat)}</b>` : `<b>${U.esc(s.name)}</b><br><span class="muted" dir="rtl">${s.pts.length} نقطة • المناسيب من ${fmt(s.zmin)} لـ ${fmt(s.zmax)}${s.noZ ? ` • ${s.noZ} من غير منسوب اتشالت` : ''}${s.dup ? ` • ${s.dup} مكررة اتدمجت` : ''}${s.swapped ? ' • اتعكس N/E تلقائي' : ''}</span>`;
+async function vqPick(which) {
+  const isB = which === 'B';
+  const items = [{ ic: '📄', t: 'ملف رفع', sub: 'SDR / GSI / CSV / TXT', v: 'file' }, { ic: '📍', t: 'نقط المشروع', sub: `${S.points.filter(p => isFinite(+p.z) && +p.z !== 0).length} نقطة ليها منسوب`, v: 'proj' }];
+  if (S.points.some(p => p.code)) items.push({ ic: '🏷️', t: 'نقط المشروع بكود معين', v: 'code' });
+  if (isB) items.push({ ic: '📏', t: 'منسوب تصميم ثابت', sub: 'تسوية على منسوب واحد', v: 'flat' });
+  const m = await menu(isB ? 'الرفع التاني (بعد الردم / الحفر)' : 'الرفع الأول (الأرض الطبيعية)', items); if (!m) return;
+  const other = isB ? VQ.A : VQ.B;
+  if (m.v === 'file') {
+    const r = await vqLoadFile(other && other.bb ? other : null); if (!r) return;
+    const s = vqSurf(r.name, r.raw, VQ.opt.z0); if (s.err) return toast(s.err, 5000);
+    s.swapped = r.swapped; s.fmt = r.fmt; VQ[which] = s;
+  } else if (m.v === 'proj' || m.v === 'code') {
+    let pts = S.points;
+    if (m.v === 'code') { const codes = [...new Set(S.points.map(p => p.code).filter(Boolean))]; const c = await menu('اختار الكود', codes.slice(0, 40).map(c => ({ t: c, sub: `${S.points.filter(p => p.code === c).length} نقطة`, v: c }))); if (!c) return; pts = pts.filter(p => p.code === c.v); }
+    const s = vqSurf(m.v === 'code' ? 'نقط كود ' + pts[0].code : 'نقط المشروع', pts, VQ.opt.z0); if (s.err) return toast(s.err, 5000); VQ[which] = s;
+  } else if (m.v === 'flat') {
+    const av = VQ.A ? (VQ.A.zmin + VQ.A.zmax) / 2 : 0;
+    const v = await form('منسوب التصميم', [{ k: 'l', label: 'المنسوب', type: 'num', value: (S.set.volL ?? av).toFixed(3) }], 'تمام'); if (!v) return;
+    const L = parseFloat(v.l); if (!isFinite(L)) return; S.set.volL = L; saveSet(); VQ.B = { flat: L, name: 'منسوب ' + fmt(L) };
+  }
+}
+function vqSwapNE(which) { const s = VQ[which]; if (!s || s.flat != null) return; const n = vqSurf(s.name, s.raw.map(q => ({ ...q, n: q.e, e: q.n })), VQ.opt.z0); n.swapped = !s.swapped; VQ[which] = n; }
+function vqOpen() {
+  const o = VQ.opt;
+  const s = sheet('⛰️ كميات بين رفعين', `
+    <div class="muted" style="margin-bottom:8px">حفر وردم بين رفع الأرض الطبيعية ورفع بعد الشغل — سطح مثلثات لكل رفع والفرق بينهم بالظبط</div>
+    <div class="fld"><label>١) الرفع الأول — الأرض الطبيعية (قبل)</label><div class="vqs" id="vqA">${vqDesc(VQ.A)}</div><div class="row2"><button class="btn" id="vqPA">${VQ.A ? 'تغيير' : 'اختار'}</button><button class="btn" id="vqSA" ${VQ.A && VQ.A.flat == null ? '' : 'disabled'}>⇄ عكس N/E</button></div></div>
+    <div class="fld"><label>٢) الرفع التاني — بعد الردم أو الحفر</label><div class="vqs" id="vqB">${vqDesc(VQ.B)}</div><div class="row2"><button class="btn" id="vqPB">${VQ.B ? 'تغيير' : 'اختار'}</button><button class="btn" id="vqSB" ${VQ.B && VQ.B.flat == null ? '' : 'disabled'}>⇄ عكس N/E</button></div></div>
+    <div class="fld"><label>حدود الحساب</label><div class="seg" id="vqBn"><button data-v="auto">المنطقة المشتركة (تلقائي)</button><button data-v="draw">حدود من اللوحة</button></div></div>
+    <div class="fld"><label><input type="checkbox" id="vqTr" ${o.trim ? 'checked' : ''}> قص المثلثات الطويلة على أطراف الرفع</label><input id="vqTk" type="number" inputmode="decimal" placeholder="أقصى طول ضلع (م) — فاضي = تلقائي" value="${o.trimK || ''}"></div>
+    <div class="fld"><label><input type="checkbox" id="vqZ0" ${o.z0 ? 'checked' : ''}> تجاهل النقط اللي منسوبها صفر</label></div>
+    <div class="acts"><button class="btn" data-close>إلغاء</button><button class="btn pri" id="vqGo">احسب الكميات</button></div>`);
+  const seg = () => s.querySelectorAll('#vqBn button').forEach(b => b.classList.toggle('on', o.bnd === b.dataset.v));
+  s.querySelectorAll('#vqBn button').forEach(b => b.onclick = () => { o.bnd = b.dataset.v; seg(); }); seg();
+  const rd = () => { o.trim = s.querySelector('#vqTr').checked; o.trimK = parseFloat(s.querySelector('#vqTk').value) || 0; const z0 = s.querySelector('#vqZ0').checked; if (z0 !== o.z0) { o.z0 = z0; for (const w of ['A', 'B']) { const q = VQ[w]; if (q && q.raw) { const n = vqSurf(q.name, q.raw, z0); if (!n.err) { n.swapped = q.swapped; VQ[w] = n; } } } } };
+  s.querySelector('#vqPA').onclick = async () => { rd(); await vqPick('A'); vqOpen(); };
+  s.querySelector('#vqPB').onclick = async () => { rd(); await vqPick('B'); vqOpen(); };
+  s.querySelector('#vqSA').onclick = () => { rd(); vqSwapNE('A'); vqOpen(); };
+  s.querySelector('#vqSB').onclick = () => { rd(); vqSwapNE('B'); vqOpen(); };
+  s.querySelector('#vqGo').onclick = () => {
+    rd();
+    if (!VQ.A) return toast('اختار الرفع الأول');
+    if (!VQ.B) return toast('اختار الرفع التاني');
+    closeSheet();
+    if (o.bnd === 'draw') { setTool('vqbnd'); return; }
+    vqRun(null);
+  };
+}
+TOOLS.vqbnd = {
+  prompt: () => 'اضغط على شكل مقفول (حدود الأرض) في اللوحة',
+  async pick(t, p) { const [sx, sy] = tapXY(p); const g = polyAt(sx, sy); if (!g) return toast('اضغط على خط شكل مقفول'); setTool('select'); vqRun(g.P); },
+  buttons: () => [{ t: 'من غير حدود', fn: () => { setTool('select'); vqRun(null); } }],
+  draw() { }
+};
+async function vqRun(bnd) {
+  const A = VQ.A, B = VQ.B;
+  if (B.flat == null) {
+    const ov = !(A.bb[0] > B.bb[2] || A.bb[2] < B.bb[0] || A.bb[1] > B.bb[3] || A.bb[3] < B.bb[1]);
+    if (!ov) return toast('الرفعين مش فوق بعض — جرّب «⇄ عكس N/E» لواحد منهم أو اتأكد إنهم نفس نظام الإحداثيات', 6000);
+  }
+  busy(true, 'بنعمل أسطح المثلثات ونحسب…'); await new Promise(r => setTimeout(r, 40));
+  let R; const t0 = performance.now();
+  try { R = vqCompute(A, B, VQ.opt, bnd); } catch (e) { busy(false); console.error(e); return toast('حصل خطأ في الحساب: ' + e.message, 6000); }
+  busy(false); R.ms = Math.round(performance.now() - t0);
+  if (!(R.area > 0)) return toast('مفيش منطقة مشتركة بين الرفعين' + (bnd ? ' جوه الحدود' : ''), 5000);
+  VQ.res = R; VQ.bnd = bnd; VQ.map = { cells: R.cellsList, ox: R.ox, oy: R.oy, dmax: Math.max(Math.abs(R.dmin), Math.abs(R.dmax), 0.01) };
+  // زووم على المنطقة
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const c of R.cellsList) for (let i = 0; i < c.P.length; i += 2) { if (c.P[i] < x0) x0 = c.P[i]; if (c.P[i] > x1) x1 = c.P[i]; if (c.P[i + 1] < y0) y0 = c.P[i + 1]; if (c.P[i + 1] > y1) y1 = c.P[i + 1]; }
+  if (isFinite(x0)) zoomTo({ x0: x0 + R.ox, y0: y0 + R.oy, x1: x1 + R.ox, y1: y1 + R.oy }, 0.12);
+  updateEmpty(); redraw(); vqShow();
+}
+// منسوب التعادل: الحفر = الردم (بالتنصيف)
+function vqBalance() {
+  const A = VQ.A, opt = { ...VQ.opt }; let lo = A.zmin, hi = A.zmax, R = null;
+  for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; R = vqCompute(A, { flat: m }, opt, VQ.bnd); if (R.net > 0) hi = m; else lo = m; if (hi - lo < 0.0002) break; }
+  return { L: (lo + hi) / 2, R };
+}
+function vqRows() {
+  const R = VQ.res, A = VQ.A, B = VQ.B;
+  const net = R.net;
+  return [
+    ['الرفع الأول', `${U.esc(A.name)} (${A.pts.length} نقطة)`],
+    ['الرفع التاني', B.flat != null ? `منسوب ثابت ${fmt(B.flat)}` : `${U.esc(B.name)} (${B.pts.length} نقطة)`],
+    ['مساحة الحساب', aU(R.area)],
+    ['متوسط منسوب الأرض الطبيعية', fmt(R.zA)],
+    ['متوسط المنسوب بعد', fmt(R.zB)],
+    ['مناسيب الطبيعية', `من ${fmt(R.zAmin)} لـ ${fmt(R.zAmax)}`],
+    ['مناسيب بعد', `من ${fmt(R.zBmin)} لـ ${fmt(R.zBmax)}`],
+    ['🔺 ردم', `<b>${fmt(R.fillV)} م³</b> على ${fmt(R.fillA)} م²`],
+    ['🔻 حفر', `<b>${fmt(R.cutV)} م³</b> على ${fmt(R.cutA)} م²`],
+    ['الصافي', Math.abs(net) < 0.005 ? 'متعادل' : `<b>${fmt(Math.abs(net))} م³</b> ${net > 0 ? 'زيادة ردم' : 'زيادة حفر'}`],
+    ['متوسط السُمك', `${fmt(Math.abs(net) / R.area * 100)} سم ${net >= 0 ? 'ردم' : 'حفر'}`],
+    ['أقصى ردم', `${fmt(Math.max(0, R.dmax))} م`], ['أقصى حفر', `${fmt(Math.max(0, -R.dmin))} م`],
+    ['مثلثات', `${R.tA.m}${R.tB ? ' + ' + R.tB.m : ''} • ${R.cells.toLocaleString('en')} قطعة • ${R.ms} ms`],
+    ...((R.tA.trimmed || (R.tB && R.tB.trimmed)) ? [['أطراف اتقصت', `${R.tA.trimmed + (R.tB ? R.tB.trimmed : 0)} مثلث أطول من ${fmt(Math.min(R.tA.lim, R.tB ? R.tB.lim : Infinity))} م`]] : [])
+  ];
+}
+function vqShow() {
+  showResult('⛰️ كميات الحفر والردم', vqRows(), [
+    { t: '📄 تقرير', pri: true, fn: vqReport },
+    { t: '⚙️ تعديل', fn: () => { hideResult(); vqOpen(); } },
+    { t: '⚖️ منسوب التعادل', fn: async () => {
+      busy(true, 'بنحسب منسوب التعادل…'); await new Promise(r => setTimeout(r, 30)); const b = vqBalance(); busy(false);
+      const L = Math.round(b.L * 1000) / 1000;
+      showResult('⚖️ منسوب التعادل', [['المنسوب', `<b>${fmt(L)}</b>`], ['يعني', 'لو سويت الأرض على المنسوب ده، الحفر يساوي الردم'], ['الحفر = الردم', `${fmt(b.R.cutV)} م³`], ['المساحة', aU(b.R.area)]],
+        [{ t: 'احسب عليه', pri: true, fn: () => { VQ.B = { flat: L, name: 'منسوب ' + fmt(L) }; S.set.volL = L; saveSet(); vqRun(VQ.bnd); } }, { t: '↩ رجوع', fn: vqShow }]);
+    } },
+    { t: VQ.map ? '🗺️ إخفاء الخريطة' : '🗺️ إظهار الخريطة', fn: () => { if (VQ.map) { VQ.mapOff = VQ.map; VQ.map = null; } else { VQ.map = VQ.mapOff; } redraw(); vqShow(); } }
+  ]);
+}
+// خريطة ملونة: أحمر حفر، أزرق ردم
+function vqColor(d, m) {
+  const t = Math.min(1, Math.abs(d) / m); if (Math.abs(d) < 0.005) return 'rgba(160,160,160,0.35)';
+  return d > 0 ? `rgba(${Math.round(90 - 60 * t)},${Math.round(160 - 40 * t)},255,${0.25 + 0.5 * t})` : `rgba(255,${Math.round(150 - 120 * t)},${Math.round(120 - 100 * t)},${0.25 + 0.5 * t})`;
+}
+function drawVQ() {
+  const M = VQ.map; if (!M) return;
+  const s = S.view.s, cx = W / 2 - S.view.cx * s, cy = H / 2 + S.view.cy * s;
+  for (const c of M.cells) {
+    const P = c.P; ctx.fillStyle = vqColor(c.d, M.dmax); ctx.beginPath();
+    for (let i = 0; i < P.length; i += 2) { const x = cx + (P[i] + M.ox) * s, y = cy - (P[i + 1] + M.oy) * s; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.closePath(); ctx.fill();
+  }
+  if (VQ.bnd) { ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; ctx.beginPath(); VQ.bnd.forEach((p, i) => { const [x, y] = w2s(p.x, p.y); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.stroke(); }
+}
+// تقرير صورة/PDF
+function vqCanvas() {
+  const R = VQ.res, M = VQ.map || VQ.mapOff, cw = 1240, chh = 1754, c = document.createElement('canvas'); c.width = cw; c.height = chh; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, cw, chh); g.fillStyle = '#111'; g.direction = 'rtl'; g.textAlign = 'right';
+  g.font = 'bold 46px sans-serif'; g.fillText('حساب كميات الحفر والردم', cw - 70, 100);
+  g.font = '26px sans-serif'; g.fillStyle = '#555'; g.fillText(`${baseName()} — ${new Date().toLocaleDateString('ar-EG')}`, cw - 70, 145);
+  // الخريطة
+  const mx = 70, my = 180, mw = cw - 140, mh = 760; g.strokeStyle = '#ccc'; g.strokeRect(mx, my, mw, mh);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of M.cells) for (let i = 0; i < q.P.length; i += 2) { x0 = Math.min(x0, q.P[i]); x1 = Math.max(x1, q.P[i]); y0 = Math.min(y0, q.P[i + 1]); y1 = Math.max(y1, q.P[i + 1]); }
+  const k = Math.min((mw - 40) / (x1 - x0 || 1), (mh - 40) / (y1 - y0 || 1)), ux = mx + mw / 2 - (x0 + x1) / 2 * k, uy = my + mh / 2 + (y0 + y1) / 2 * k;
+  for (const q of M.cells) { g.fillStyle = vqColor(q.d, M.dmax).replace(/,[\d.]+\)$/, ',0.9)'); g.beginPath(); for (let i = 0; i < q.P.length; i += 2) { const X = ux + q.P[i] * k, Y = uy - q.P[i + 1] * k; i ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.closePath(); g.fill(); }
+  g.direction = 'ltr'; g.textAlign = 'left'; g.font = '22px sans-serif';
+  [['#2b7bff', 'Fill'], ['#ff3a2a', 'Cut']].forEach(([col, t], i) => { g.fillStyle = col; g.fillRect(mx + 20, my + 20 + i * 36, 26, 26); g.fillStyle = '#222'; g.fillText(t, mx + 56, my + 41 + i * 36); });
+  // الجدول
+  g.direction = 'rtl'; g.textAlign = 'right'; let y = my + mh + 70;
+  for (const [a, b] of vqRows()) {
+    g.fillStyle = '#333'; g.font = '28px sans-serif'; g.fillText(a, cw - 80, y);
+    g.font = 'bold 28px sans-serif'; g.fillStyle = '#000'; g.textAlign = 'left'; g.direction = 'rtl'; g.fillText(String(b).replace(/<[^>]+>/g, '').replace(/[⁦⁩]/g, ''), 80, y); g.textAlign = 'right';
+    g.strokeStyle = '#e5e5e5'; g.beginPath(); g.moveTo(70, y + 16); g.lineTo(cw - 70, y + 16); g.stroke(); y += 50;
+  }
+  g.direction = 'ltr'; g.textAlign = 'left'; g.font = '20px sans-serif'; g.fillStyle = '#888'; g.fillText('TIN-to-TIN exact prismoidal volume — Masah DWG', 70, chh - 50);
+  return c;
+}
+async function vqReport() {
+  const m = await menu('تقرير الكميات', [{ ic: '📄', t: 'PDF', sub: 'للطباعة', v: 'pdf' }, { ic: '🖼️', t: 'صورة', sub: 'للواتساب', v: 'png' }, { ic: '📊', t: 'CSV', sub: 'الأرقام في جدول', v: 'csv' }]); if (!m) return;
+  const bn = baseName() + '-كميات';
+  if (m.v === 'csv') { const s = vqRows().map(([a, b]) => `"${a}","${String(b).replace(/<[^>]+>/g, '').replace(/[⁦⁩]/g, '')}"`).join('\r\n'); return exportData(bn + '.csv', '﻿' + s, 'text/csv'); }
+  const cv2 = vqCanvas(); const url = cv2.toDataURL(m.v === 'pdf' ? 'image/jpeg' : 'image/png', 0.92); const bytes = U.bytesFromB64(url.split(',')[1]);
+  if (m.v === 'png') return exportData(bn + '.png', bytes, 'image/png');
+  return exportData(bn + '.pdf', jpegPDF(bytes, cv2.width, cv2.height), 'application/pdf');
 }
 
 // ================= توجيه GPS لخط =================
@@ -3089,7 +3446,7 @@ async function goHome(force) {
     }
   }
   if (S.pid) { hideResult(); S.flash = null; render(); await saveProject(true); }
-  S.dirty = false; S.orig = null;
+  S.dirty = false; S.orig = null; VQ.map = VQ.mapOff = null;
   S.pid = null; resetState(); closeSheet(); showHome();
 }
 function showHome() { $('#home').hidden = false; renderHome(); }
@@ -3457,5 +3814,5 @@ async function stakeByIds(t) {
   if (t.rows.length) stakeTable(t); else stakeHead(t);
 }
 
-window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, pickGrid, gridHits, filtReq, filtCompute, applyFilt }; // للتشخيص
+window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, pickGrid, gridHits, filtReq, filtCompute, applyFilt, VQ, vqCompute, vqSurf, vqRun, vqOpen }; // للتشخيص
 init();
