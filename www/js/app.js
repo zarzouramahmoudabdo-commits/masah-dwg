@@ -3710,11 +3710,16 @@ function askSearch(q) {
   return false;
 }
 // ================= أوامر موسّعة 4: أبعاد المحاور / نقط كل المحاور (متأفست أو لا) =================
-function dimAxes(zm) {
+function dimAxes(zm, useOff) {
   const RR = pickGrid([], zm.zone); if (RR.err) { axesErr(RR); return true; }
   const F = gridFams(RR.g, RR.a); if (!F.lets.length || !F.nums.length) { toast('مفيش محاور كفاية في المبنى ده'); return true; }
   const zid = zm.zone || villaName(RR.g, RR.a.x, RR.a.y);
-  const allP = []; for (const a of F.lets) for (const b of F.nums) { const p = axisX(a.a, b.a); if (p) allP.push(p); }
+  // لو «المتأفسة»: نستخدم خطوط الأوفست المتسجلة بدل المحاور الأصلية (اللي ملهاش أوفست بتفضل أصلية)
+  const offL = useOff ? S.objs.filter(o => o.t === 'line' && o.ofs && (!zm.zone || String(o.ofs.z) === String(zm.zone) || String(o.ofs.z) === String(zid))) : [];
+  if (useOff && !offL.length) { toast('مفيش أوفست متسجل — اعمل أوفست الأول'); return true; }
+  const segOf = f => { const o = offL.find(q => q.ofs.lbl === f.lbl); return o ? { P: o.v[0], Q: o.v[1] } : { P: f.a.A, Q: f.a.B }; };
+  const axisXo = (fa, fb) => { if (!useOff) return axisX(fa.a, fb.a); const u = segOf(fa), w = segOf(fb); return axSegX(u.P, u.Q, w.P, w.Q, 3, 3); };
+  const allP = []; for (const a of F.lets) for (const b of F.nums) { const p = axisXo(a, b); if (p) allP.push(p); }
   if (!allP.length) { toast('المحاور مش بتتقاطع'); return true; }
   const C = { x: allP.reduce((t, p) => t + p.x, 0) / allP.length, y: allP.reduce((t, p) => t + p.y, 0) / allP.length };
   snapshot(); const rows = []; let n = 0;
@@ -3724,7 +3729,7 @@ function dimAxes(zm) {
     S.objs.push({ t: 'dim', dax: 1, a: { x: P.x, y: P.y }, b: { x: Q.x, y: Q.y }, off: sg * mag }); n++;
   };
   const run = (fam, ref, ttl) => {
-    const P = fam.map(f => ({ l: f.lbl, p: axisX(f.a, ref.a) })).filter(o => o.p); if (P.length < 2) return;
+    const P = fam.map(f => ({ l: f.lbl + (useOff && offL.some(q => q.ofs.lbl === f.lbl) ? '′' : ''), p: axisXo(f, ref) })).filter(o => o.p); if (P.length < 2) return;
     const d = (u, v) => Math.hypot(v.x - u.x, v.y - u.y), parts = [];
     for (let i = 0; i < P.length - 1; i++) { pushDim(P[i].p, P[i + 1].p, 1.5); parts.push(`${P[i].l}←${P[i + 1].l}: ${d(P[i].p, P[i + 1].p).toFixed(2)}`); }
     if (P.length > 2) { pushDim(P[0].p, P[P.length - 1].p, 3.2); parts.push(`الإجمالي: ${d(P[0].p, P[P.length - 1].p).toFixed(2)}`); }
@@ -3734,7 +3739,7 @@ function dimAxes(zm) {
   if (!n) { toast('معرفتش أرسم الأبعاد'); return true; }
   S.show.dims = true; changed();
   { const xs = allP.map(p => p.x), ys = allP.map(p => p.y); zoomToXY(C.x, C.y, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.9 + 10); }
-  showResult(`📏 أبعاد المحاور${zTxt(zid, zm.zone ? zm.mem : 'scr')}`, [['اتعمل', `${n} بُعد على اللوحة`], ...rows], [{ t: 'تمام', pri: true, fn: hideResult }, { t: '↩ تراجع', fn: () => { undo(); hideResult(); } }]);
+  showResult(`📏 أبعاد ${useOff ? 'المحاور المتأفستة' : 'المحاور'}${zTxt(zid, zm.zone ? zm.mem : 'scr')}`, [['اتعمل', `${n} بُعد على اللوحة`], ...rows], [{ t: 'تمام', pri: true, fn: hideResult }, { t: '↩ تراجع', fn: () => { undo(); hideResult(); } }]);
   return true;
 }
 function askExtras4(q) {
@@ -3769,7 +3774,7 @@ function askExtras4(q) {
     return true;
   }
   // أبعاد/مقاسات كل المحاور وترسمها
-  if (/(?:مقاس|مقاسات|ابعاد|ديمنشن|dimension|dims?|قياسات)/i.test(nq) && AXW.test(nq) && !/(?:^|\s)(?:اخفي|شيل|اظهر|اقفل|اطفي)\s/.test(nq) && !isOffW && !/مسافه\s+(?:بين|من)\s+[A-Z0-9]/.test(nq) && !/[A-Z]\s*(?:مع|-)\s*\d.*[A-Z]\s*(?:مع|-)\s*\d/.test(nq)) return dimAxes(zm);
+  if (/(?:مقاس|مقاسات|ابعاد|ديمنشن|dimension|dims?|قياسات)/i.test(nq) && AXW.test(nq) && !/(?:^|\s)(?:اخفي|شيل|اظهر|اقفل|اطفي)\s/.test(nq) && (!isOffW || EXISTW.test(nq)) && !/مسافه\s+(?:بين|من)\s+[A-Z0-9]/.test(nq) && !/[A-Z]\s*(?:مع|-)\s*\d.*[A-Z]\s*(?:مع|-)\s*\d/.test(nq)) return dimAxes(zm, EXISTW.test(nq));
   // نقط على كل تقاطعات الفيلا (من غير أوفست): «نقط لكل محاور الفيلا / للمحاور الرئيسية / الاصلية / مش المتأفستة»
   const MAINW = /(?:الرئيسي[هة]?|الاصلي[هة]?|الاساسي[هة]?|الامتافست[هة]?|مش\s*متافست[هة]?|غير\s*متافست[هة]?|من غير افست|بدون افست|قبل الافست)/;
   if (POINTW.test(nq) && AXW.test(nq) && (!isOffW || MAINW.test(nq)) && !/(?:^|\s)[A-Z](?:\s|$)|[A-Z]\s*(?:مع|-)\s*\d/.test(nq) && !/(?:^|\s)(?:اخفي|شيل|اظهر|اقفل|فلتر|خلي|سيب)\s/.test(nq)) {
