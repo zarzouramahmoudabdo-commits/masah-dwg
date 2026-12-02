@@ -3279,7 +3279,7 @@ function filtCompute(req, zone) {
   const med = a => { if (!a.length) return 0; const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
   if (req.want.ar && Gz) {
     const p = 3, b = Gz.bb, inb = (x, y) => x >= b[0] - p && x <= b[2] + p && y >= b[1] - p && y <= b[3] + p;
-    D.polys.forEach((P, i) => { const q = P.bb; if (q && inb((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) && own((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) && q[2] - q[0] < (b[2] - b[0]) * 1.5 + 10) K.ar.p.add(i); });
+    D.polys.forEach((P, i) => { const q = P.bb; if (q && inb(q[0], q[1]) && inb(q[2], q[3])) K.ar.p.add(i); });
     for (const t of D.texts) if (inb(t.x, t.y) && own(t.x, t.y)) K.ar.t.add(t);
     for (const d of D.dots) if (inb(d.x, d.y) && own(d.x, d.y)) K.ar.d.add(d);
   }
