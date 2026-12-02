@@ -3130,6 +3130,9 @@ async function voiceAsk(btn) {
 // ===== أوامر المسح/الإخفاء/الإظهار: لازم نفرّق بينهم (مسح = حذف نهائي، إخفاء = مؤقت) =====
 function askPre(q) {
   const nq = normCmd(q);
+  // مسح نقطة برقم
+  const m = q.trim().match(/^(?:امسح|مسح|احذف|حذف|شيل|الغي)\s*(?:ال)?(?:نقطه|نقطة|نقط)\s*(?:رقم)?\s*([A-Za-z0-9+\-\/@._]+)\s*$/);
+  if (m) { const id = m[1]; const pt = S.ptMap.get(id) || S.ptMap.get(id.toUpperCase()); if (!pt) { toast(`مفيش نقطة ${id}`); return true; } snapshot(); S.points = S.points.filter(p => p !== pt); S.ptMap.delete(String(pt.id)); reindex(); changed(); redraw(); toast(`اتمسحت نقطة ${id}`); return true; }
   const DIMW = '(?:ال)?(?:ابعاد|مقاسات|مقاس|ديمنشن|dimension|dims?|قياسات)';
   const c0 = parseCmd(q), z = c0.zone;
   const DEL = '(?:امسح|مسح|احذف|حذف|الغي|لغي|ازل|شيل)';
@@ -3144,12 +3147,10 @@ function askPre(q) {
     const n = S.points.filter(p => p.code === 'AXOFF').length; if (!n) { toast('مفيش نقط أوفست'); return true; }
     snapshot(); S.points = S.points.filter(p => p.code !== 'AXOFF'); reindex(); changed(); redraw(); toast(`اتمسح ${n} نقطة أوفست`); return true;
   }
-  // مسح كل النقط = حذف نهائي، يتأكد الأول
-  if (new RegExp(`^\\s*(?:امسح|مسح|احذف|حذف)\\s*(?:كل)?\\s*(?:ال)?(?:نقط|نقاط)\\s*(?:كلها)?\\s*$`).test(nq)) {
-    const n = S.points.length; if (!n) { toast('مفيش نقط في المشروع'); return true; }
-    showResult('⚠ مسح النقط', [['عدد النقط', String(n)], ['تنبيه', 'ده حذف نهائي للنقط من المشروع (فيه تراجع). لو عايز تخفيها بس قول: اخفي النقط']],
-      [{ t: '🗑 امسحهم', pri: true, fn: () => { snapshot(); S.points = []; S.ptMap.clear(); reindex(); changed(); redraw(); hideResult(); toast('اتمسحت النقط'); } }, { t: 'لأ', fn: hideResult }]);
-    return true;
+  // مسح كل النقط اللي على اللوحة: فوراً ومن غير ما يلمس أي حاجة تانية (فيه تراجع)
+  if (/^\s*(?:امسح|مسح|احذف|حذف|شيل|الغي|ازل)\s*(?:كل)?\s*(?:ال)?(?:نقط|نقاط)\s*(?:(?:اللي|الي|الموجود[هة]?)\s*)?(?:(?:في|ف|على|ع)\s*(?:ال)?(?:لوحه|مشروع|شاشه|رسمه))?\s*(?:كلها|كلهم)?\s*$/.test(nq)) {
+    const n = S.points.length; if (!n) { toast('مفيش نقط على اللوحة'); return true; }
+    snapshot(); S.points = []; S.ptMap.clear(); reindex(); changed(); redraw(); toast(`اتمسحت ${n} نقطة — «تراجع» يرجعهم`, 3500); return true;
   }
   // الأبعاد: إخفاء / إظهار / مسح
   if (new RegExp(`^\\s*(?:اخفي|اخفى|اطفي|اقفل|شيل)\\s*${DIMW}\\s*$`, 'i').test(nq)) { S.show.dims = false; redraw(); toast('اتخفت الأبعاد'); return true; }
@@ -3711,6 +3712,7 @@ function askSearch(q) {
 }
 // ================= أوامر موسّعة 4: أبعاد المحاور / نقط كل المحاور (متأفست أو لا) =================
 function dimAxes(zm, useOff) {
+  if (useOff && !zm.zone) { const last = [...S.objs].reverse().find(o => o.ofs && o.ofs.z); if (last) zm = { zone: String(last.ofs.z), mem: true }; }
   const RR = pickGrid([], zm.zone); if (RR.err) { axesErr(RR); return true; }
   const F = gridFams(RR.g, RR.a); if (!F.lets.length || !F.nums.length) { toast('مفيش محاور كفاية في المبنى ده'); return true; }
   const zid = zm.zone || villaName(RR.g, RR.a.x, RR.a.y);
@@ -3742,7 +3744,57 @@ function dimAxes(zm, useOff) {
   showResult(`📏 أبعاد ${useOff ? 'المحاور المتأفستة' : 'المحاور'}${zTxt(zid, zm.zone ? zm.mem : 'scr')}`, [['اتعمل', `${n} بُعد على اللوحة`], ...rows], [{ t: 'تمام', pri: true, fn: hideResult }, { t: '↩ تراجع', fn: () => { undo(); hideResult(); } }]);
   return true;
 }
+// ===== أوامر مساحة إضافية =====
+function askMore(q) {
+  const nq = normCmd(q);
+  const nl = l => String(l).replace(/^0+(?=\d)/, '').toUpperCase();
+  const c0 = parseCmd(q.replace(/(?:ال|ل|لل|ب)?(?:نقطه|نقطة|نقط|نقاط)\s*(?:رقم)?\s*[A-Za-z]{0,3}\s?\d{1,6}/gi, ' ')), zm = zoneMem(c0.zone);
+  const famFor = () => { const RR = pickGrid([], zm.zone); if (RR.err) { axesErr(RR); return null; } const F = gridFams(RR.g, RR.a); if (!F.lets.length || !F.nums.length) { toast('مفيش محاور كفاية'); return null; } return { RR, F, zid: zm.zone || villaName(RR.g, RR.a.x, RR.a.y) }; };
+  const findAx = (F, l) => F.lets.concat(F.nums).find(f => nl(f.lbl) === nl(l));
+  let m;
+  // عدد النقط
+  if (/(?:كام|عدد)\s*(?:ال)?(?:نقطه|نقط|نقاط)\s*(?:في|ف|على|ع)?\s*(?:ال)?(?:مشروع|لوحه|شاشه)?\s*$/.test(nq) && !/\d/.test(nq)) {
+    const by = {}; for (const p of S.points) by[p.code || '—'] = (by[p.code || '—'] || 0) + 1;
+    showResult('🔢 النقط في المشروع', [['الإجمالي', String(S.points.length)], ...Object.entries(by).map(([k, v]) => [k, String(v)])], [{ t: 'تمام', pri: true, fn: hideResult }]); return true;
+  }
+  // أبعاد الفيلا: طول × عرض × محيط
+  if (/(?:ابعاد|مقاسات|مقاس|طول وعرض|محيط|طول و عرض)\s*(?:ال)?(?:فيلا|مبني|مبنى|بيت)/.test(nq) || /(?:ال)?(?:فيلا|مبني|مبنى)\s*(?:طولها|عرضها|محيطها)/.test(nq)) {
+    const f = famFor(); if (!f) return true; const { F, zid } = f, d = (u, v) => Math.hypot(v.x - u.x, v.y - u.y);
+    const L0 = axisX(F.lets[0].a, F.nums[0].a), L1 = axisX(F.lets[F.lets.length - 1].a, F.nums[0].a), N1 = axisX(F.lets[0].a, F.nums[F.nums.length - 1].a);
+    if (!L0 || !L1 || !N1) { toast('معرفتش أحسب الأبعاد'); return true; }
+    const w = d(L0, L1), h = d(L0, N1);
+    showResult(`📐 أبعاد الفيلا${zTxt(zid, zm.zone ? zm.mem : 'scr')}`, [[`⁦${F.lets[0].lbl}←${F.lets[F.lets.length - 1].lbl}⁩`, fmt(w) + ' م'], [`⁦${F.nums[0].lbl}←${F.nums[F.nums.length - 1].lbl}⁩`, fmt(h) + ' م'], ['المحيط (بين المحاور)', fmt(2 * (w + h)) + ' م'], ['المساحة (بين المحاور)', fmt(w * h) + ' م²']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true;
+  }
+  // طول محور
+  m = nq.match(/(?:كام\s*)?(?:طول|طوله)\s*(?:ال)?(?:محور|اكس)\s*([A-Za-z]|\d{1,3})(?:\s|$)/);
+  if (m) { const f = famFor(); if (!f) return true; const ax = findAx(f.F, m[1]); if (!ax) { toast(`مفيش محور ${m[1]} في المبنى ده`); return true; } showResult(`📏 طول محور ${ax.lbl}${zTxt(f.zid, zm.zone ? zm.mem : 'scr')}`, [['الطول', fmt(Math.hypot(ax.a.B.x - ax.a.A.x, ax.a.B.y - ax.a.A.y)) + ' م']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+  // المسافة بين تقاطعين
+  const I = [...nq.matchAll(/(?:^|\s)([A-Za-z])\s*(?:مع|-|\/)\s*(\d{1,3})(?=\s|$)/g)];
+  if (I.length >= 2 && /(?:مسافه|بعد|كام|قيس)/.test(nq) && /بين|من/.test(nq)) {
+    const f = famFor(); if (!f) return true; const P = I.slice(0, 2).map(x => { const a = findAx(f.F, x[1]), b = findAx(f.F, x[2]); return a && b ? axisX(a.a, b.a) : null; });
+    if (!P[0] || !P[1]) { toast('معرفتش ألاقي التقاطعين'); return true; }
+    const dx = P[1].x - P[0].x, dy = P[1].y - P[0].y;
+    showResult(`↔ ${I[0][1].toUpperCase()}-${I[0][2]} ← ${I[1][1].toUpperCase()}-${I[1][2]}${zTxt(f.zid, zm.zone ? zm.mem : 'scr')}`, [['المسافة', fmt(Math.hypot(dx, dy)) + ' م'], ['ΔE', fmt(dx)], ['ΔN', fmt(dy)]], [{ t: 'تمام', pri: true, fn: hideResult }]); return true;
+  }
+  // منتصف نقطتين / نقط كل X متر بين نقطتين
+  const N2 = nq.match(/بين\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z]{0,3}\d{1,6})\s*و\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z]{0,3}\d{1,6})/);
+  if (N2 && /(?:نص|منتصف|نصف)/.test(nq)) {
+    const A = findPointNo(N2[1], zm.zone).list[0], B = findPointNo(N2[2], zm.zone).list[0]; if (!A || !B) { toast(`مش لاقي نقطة ${!A ? N2[1] : N2[2]}`); return true; }
+    const p = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, id: `M${N2[1]}-${N2[2]}` }; addPtsList([p], 'MID', 'منتصف'); zoomToXY(p.x, p.y, Math.max(Math.hypot(B.x - A.x, B.y - A.y) * 1.5, 6));
+    showResult('📍 منتصف نقطتين', [['النقطة', p.id], ['E', fmt(p.x)], ['N', fmt(p.y)]], [{ t: 'تمام', pri: true, fn: hideResult }]); return true;
+  }
+  const K = nq.match(/(?:كل|بعد)\s*(\d+(?:\.\d+)?)\s*(?:م|متر|سم)?\s*بين\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z]{0,3}\d{1,6})\s*و\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z]{0,3}\d{1,6})/);
+  if (K && /(?:نقط|نقاط|وقع|توقيع)/.test(nq)) {
+    let step = parseFloat(K[1]); if (/سم/.test(nq.slice(nq.indexOf(K[1])))) step /= 100;
+    const A = findPointNo(K[2], zm.zone).list[0], B = findPointNo(K[3], zm.zone).list[0]; if (!A || !B) { toast(`مش لاقي نقطة ${!A ? K[2] : K[3]}`); return true; }
+    const D = Math.hypot(B.x - A.x, B.y - A.y); if (!(step > 0) || D < step * 0.999) { toast('المسافة أقصر من الخطوة'); return true; }
+    const list = []; for (let k = 1; k * step < D - 0.005; k++) list.push({ x: A.x + (B.x - A.x) * k * step / D, y: A.y + (B.y - A.y) * k * step / D, id: `${K[2]}-${K[3]}/${k}` });
+    addPtsList(list, 'DIV', `كل ${step} م`); showPtsTable(`📍 نقط كل ${step} م بين ${K[2]} و ${K[3]}`, list, [['المسافة الكلية', fmt(D) + ' م']], { code: 'DIV', src: 'تقسيم', file: 'div', added: true }); return true;
+  }
+  return false;
+}
 function askExtras4(q) {
+  if (askMore(q)) return true;
   const nq = normCmd(q);
   const qNoPt = q.replace(/(?:ال|ل|لل|ب)?(?:نقطه|نقطة|نقط|نقاط|بوينت|point)\s*(?:رقم|نمرة)?\s*[A-Za-z]{0,3}\s?[-_]?\s?\d{1,6}[A-Za-z]?/gi, ' ');
   const c0 = parseCmd(qNoPt), zm = zoneMem(c0.zone);
