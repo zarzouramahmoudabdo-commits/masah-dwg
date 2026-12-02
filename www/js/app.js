@@ -3367,7 +3367,7 @@ function offsetAxes(c) {
     const ff = FF.lets.concat(FF.nums).find(f => f.lbl === e.lbl), a = ff ? ff.a : nearestAx(e.lbl, RR.g, RR.a.x, RR.a.y); if (!a) continue;
     const sg = offSigns(e, a, RR.g), u = axU(a);
     const mk = s => [{ x: a.A.x + u.nx * s * e.off.v, y: a.A.y + u.ny * s * e.off.v }, { x: a.B.x + u.nx * s * e.off.v, y: a.B.y + u.ny * s * e.off.v }];
-    const o = { t: 'line', v: mk(sg[0]) }; S.objs.push(o); made.push({ e, a, o, sg, i: 0, mk });
+    const o = { t: 'line', v: mk(sg[0]), ofs: { lbl: e.lbl, v: e.off.v, z: c.zone || villaName(RR.g, RR.a.x, RR.a.y) || '' } }; S.objs.push(o); made.push({ e, a, o, sg, i: 0, mk });
   }
   if (!made.length) return toast('مش لاقي المحور');
   changed();
@@ -3709,10 +3709,34 @@ function askExtras4(q) {
   const c0 = parseCmd(qNoPt), zm = zoneMem(c0.zone);
   const AXW = /(?:محاور|محور|اكسات|اكس|تقاطعات)/;
   const isOffW = /فس[تي]|مزاح|ازاح|offset|زحزح/i.test(nq);
+  const POINTW = /(?:نقط|نقاط|بوينت|توقيع|point)/i;
+  // نقط على الأوفست «اللي موجود بالفعل» (من غير ما يعمل أوفست جديد): «طلع نقط للاكسات المتأفستة»
+  const EXISTW = /(?:متافست|مافست|متزحزح|مزاحه|مزاحة|اللي\s*(?:اتافست|اتعمل|عملناه|عملته|اتزاح|اتزحزح)|(?:الافست|الاوفست)\s*(?:اللي|الموجود|الحالي|ده|دا|الجديد|الي)|(?:الخطوط|المحاور)\s*(?:الجديده|الجديدة))/;
+  if (POINTW.test(nq) && EXISTW.test(nq) && !/(?:^|\s)افست\s/.test(nq)) {
+    const L = S.objs.filter(o => o.t === 'line' && o.ofs);
+    if (!L.length) { showResult('📍 نقط الأوفست', [['مفيش أوفست متسجل', 'اعمل أوفست الأول، مثلاً: «افست كل الاكسات متر لداخل الفيلا»'], ['ملحوظة', 'الأوفست القديم (قبل التحديث ده) مش متسجل']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+    const zs = [...new Set(L.map(o => o.ofs.z || ''))];
+    let z = zm.zone && zs.includes(zm.zone) ? zm.zone : null;
+    if (!z && c0.zone && !zs.includes(c0.zone)) { toast(`مفيش أوفست متعمل في ${c0.zone}`); return true; }
+    if (!z) { const cen = zz => { const v = L.filter(o => (o.ofs.z || '') === zz).flatMap(o => o.v); return { x: v.reduce((t, p) => t + p.x, 0) / v.length, y: v.reduce((t, p) => t + p.y, 0) / v.length }; }; z = zs.sort((u, w) => { const a = cen(u), b = cen(w); return Math.hypot(a.x - S.view.cx, a.y - S.view.cy) - Math.hypot(b.x - S.view.cx, b.y - S.view.cy); })[0]; }
+    const mine = L.filter(o => (o.ofs.z || '') === z);
+    const RR = pickGrid([mine[0].ofs.lbl], z || null); if (RR.err) { axesErr(RR); return true; }
+    const FF = gridFams(RR.g, RR.a), fam = new Map(FF.lets.concat(FF.nums).map(f => [f.lbl, f.a])), made = [];
+    for (const o of mine) {
+      const a = fam.get(o.ofs.lbl); if (!a) continue; const u = axU(a);
+      const sgn = ((o.v[0].x - a.A.x) * u.nx + (o.v[0].y - a.A.y) * u.ny) >= 0 ? 1 : -1;
+      made.push({ e: { lbl: o.ofs.lbl, off: { v: o.ofs.v } }, a, o, sg: [sgn], i: 0 });
+    }
+    if (!made.length) { toast('معرفتش أربط الأوفست بالمحاور'); return true; }
+    const list = offIsects(made, RR, z); if (!list.length) { toast('مفيش تقاطعات للأوفست'); return true; }
+    const opts = { code: 'AXOFF', src: 'أوفست محاور', file: 'offset' + (z ? '_' + z : '') };
+    if (!/(?:^|\s)(?:جدول|كشف)\s+(?:بس|فقط)/.test(nq)) { addPtsList(list, opts.code, opts.src); opts.added = true; }
+    showPtsTable(`📍 نقط الأوفست الموجود${zTxt(z, zm.zone ? zm.mem : 'scr')}`, list, [['خطوط الأوفست', String(made.length)]], opts);
+    return true;
+  }
   // أبعاد/مقاسات كل المحاور وترسمها
   if (/(?:مقاس|مقاسات|ابعاد|ديمنشن|dimension|dims?|قياسات)/i.test(nq) && AXW.test(nq) && !/(?:^|\s)(?:اخفي|شيل|اظهر|اقفل|اطفي)\s/.test(nq) && !isOffW && !/مسافه\s+(?:بين|من)\s+[A-Z0-9]/.test(nq) && !/[A-Z]\s*(?:مع|-)\s*\d.*[A-Z]\s*(?:مع|-)\s*\d/.test(nq)) return dimAxes(zm);
   // نقط على كل تقاطعات الفيلا (من غير أوفست): «نقط لكل محاور الفيلا / للمحاور الرئيسية / الاصلية / مش المتأفستة»
-  const POINTW = /(?:نقط|نقاط|بوينت|توقيع|point)/i;
   const MAINW = /(?:الرئيسي[هة]?|الاصلي[هة]?|الاساسي[هة]?|الامتافست[هة]?|مش\s*متافست[هة]?|غير\s*متافست[هة]?|من غير افست|بدون افست|قبل الافست)/;
   if (POINTW.test(nq) && AXW.test(nq) && (!isOffW || MAINW.test(nq)) && !/[A-Z]\s*(?:مع|-)\s*\d/.test(nq) && !/(?:^|\s)(?:اخفي|شيل|اظهر|اقفل|فلتر|خلي|سيب)\s/.test(nq)) {
     const RR = pickGrid([], zm.zone); if (RR.err) { axesErr(RR); return true; }
