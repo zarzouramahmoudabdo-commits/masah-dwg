@@ -1792,10 +1792,10 @@ const CATS = [
   { k: 'select', ic: '👆', t: 'تحديد', tool: 'select' },
   { k: 'draw', ic: '✏️', t: 'رسم', items: [['tool', 'seg', '╱', 'خط'], ['tool', 'line', '〰️', 'خط متعدد'], ['tool', 'rect', '▭', 'مستطيل'], ['tool', 'circle', '◯', 'دائرة'], ['tool', 'arc3', '◠', 'قوس'], ['tool', 'text', '🅰', 'نص'], ['tool', 'divide', '⋯', 'تقسيم'], ['tool', 'addpt', '➕', 'نقطة']] },
   { k: 'edit', ic: '📝', t: 'تحرير', items: [['tool', 'offset', '⫽', 'إزاحة Offset'], ['tool', 'trim', '✂️', 'قص Trim'], ['tool', 'extend', '↦', 'مد Extend'], ['tool', 'fillet', '⌐', 'ركن Fillet'], ['tool', 'erase', '🗑️', 'حذف'], ['tool', 'copy', '⧉', 'نسخ'], ['tool', 'moveo', '✥', 'نقل'], ['tool', 'rotate', '⟳', 'تدوير'], ['tool', 'mirror', '⇋', 'مرآة'], ['tool', 'scale', '⤡', 'مقياس'], ['tool', 'move', '📍', 'تحريك نقطة'], ['act', 'undo', '↶', 'تراجع'], ['act', 'redo', '↷', 'إعادة']] },
-  { k: 'measure', ic: '📏', t: 'قياس', items: [['act', 'ask', '💬', 'اسأل المحاور'], ['act', 'askv', '🎤', 'اسأل بالصوت'], ['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
+  { k: 'measure', ic: '📏', t: 'قياس', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
   { k: 'dim', ic: '↔️', t: 'البعد', items: [['tool', 'dim', '↗', 'محاذاة'], ['tool', 'dimlin', '↔', 'خطي'], ['tool', 'dimang', '∡', 'زاوي'], ['tool', 'dimrad', '◔', 'نصف القطر'], ['tool', 'dimdia', '⌀', 'القطر']] },
   { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'style', '🎨', 'شكل النقط']] },
-  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '💬', 'اسأل المحاور'], ['act', 'askv', '🎤', 'اسأل بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
+  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
   { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'backup', '🛟', 'نسخة احتياطية'], ['act', 'help', '❓', 'الدليل']] }
 ];
 let openCat = null;
@@ -3003,10 +3003,14 @@ const AR = '\\u0621-\\u064A';
 const WB = w => new RegExp(`(?<![${AR}A-Za-z])(?:${w})(?![${AR}A-Za-z])`, 'g');
 const NUMW = [['حداشر|احداشر', 11], ['اتناشر|اطناشر', 12], ['تلتاشر|تلطاشر', 13], ['اربعتاشر|اربعطاشر', 14], ['خمستاشر|خمسطاشر', 15], ['ستاشر|سطاشر', 16], ['سبعتاشر|سبعطاشر', 17], ['تمنتاشر|تمنطاشر', 18], ['تسعتاشر|تسعطاشر', 19], ['عشرين', 20],
   ['واحد|واحده|وحده', 1], ['اتنين|اثنين|اتنان|اثنان', 2], ['تلاته|ثلاثه|تلات|ثلاث', 3], ['اربعه|اربع', 4], ['خمسه|خمس', 5], ['سته', 6], ['سبعه|سبع', 7], ['تمانيه|ثمانيه|تمن|تمان', 8], ['تسعه|تسع', 9], ['عشره|عشر', 10]];
-const LETW = [['ايه|اية|ايي|اا', 'A'], ['اي|ئي', 'E'], ['بي|بى', 'B'], ['سي|سى', 'C'], ['دي', 'D'], ['اف', 'F'], ['جي', 'G'], ['اتش|اتشن', 'H'], ['ار', 'R'], ['تي', 'T'], ['واي', 'Y'], ['كيه|كاي', 'K'], ['جيه|جاي', 'J'], ['زد|زي', 'Z'], ['بيه', 'P'], ['اس', 'S'], ['دبليو', 'W'], ['كيو', 'Q']];
+const LETW = [['ايه|اية|اي|ايي|اا|ايا|ei|ay', 'A'], ['ئي|اييي|ee|ايه ?دبل', 'E'], ['بي|بى', 'B'], ['سي|سى', 'C'], ['دي', 'D'], ['اف', 'F'], ['جي', 'G'], ['اتش|اتشن', 'H'], ['ار', 'R'], ['تي', 'T'], ['واي', 'Y'], ['كيه|كاي', 'K'], ['جيه|جاي', 'J'], ['زد|زي', 'Z'], ['بيه', 'P'], ['اس', 'S'], ['دبليو', 'W'], ['كيو', 'Q']];
 function normCmd(txt) {
   let s = ' ' + String(txt).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٫]/g, '.').replace(/(\d),(\d)/g, '$1.$2')
     .replace(/[ً-ْـ]/g, '').replace(/[إأآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى(?![ء-ي])/g, 'ي').replace(/[–—_]/g, '-').replace(/[«»"]/g, ' ') + ' ';
+  s = s.replace(/(?<![ء-ي])(?:ال)?(?:اكص|اكز|اكسس|اكسا|اكسه|احس|محوور|مححور|محر|axis|axes)(?![ء-ي])/gi, ' اكس ')
+    .replace(/(?<![ء-ي])(?:ال)?(?:تقاطع|خط|الخط|نقطه تقاطع|تقاطع محور)\s+(?=[A-Za-z]\b|\d|[ء-ي]{1,4}\s+(?:مع|و|في)\s)/g, ' محور ')
+    .replace(/(?<![ء-ي])(?:وقع|وقعلي|وقعلى|وقفلي|وقف|طلعلي|طلع لي|هاتلي|هات لي|جيبلي|جبلي|ورينى|ورني|ورنيلي)(?![ء-ي])/g, ' هات ')
+    .replace(/(?<![ء-ي])ال(?=فيل[اهة])/g, '');
   s = s.replace(/([A-Za-z])(\d)/g, '$1 $2').replace(/(\d)([A-Za-z])(?![A-Za-z])/g, (m, d, l) => d + ' ' + l).replace(new RegExp(`([${AR}])([A-Za-z0-9+])`, 'g'), '$1 $2').replace(new RegExp(`([A-Za-z0-9+])([${AR}])`, 'g'), '$1 $2');
   return s;
 }
@@ -3091,7 +3095,7 @@ async function askAxes(pre) {
   if (!X || !X.list.length) return toast('مش لاقي محاور بدواير أسماء في اللوحة دي');
   const mic = `<button class="btn" id="askMic" type="button" style="width:100%;margin:2px 0 6px;font-size:17px">🎤 اتكلم</button>`;
   setTimeout(() => { const b = $('#askMic'); if (b) b.onclick = async () => { const t = await voiceAsk(b); if (t) { const i = document.querySelector('[data-k="q"]'); i.value = t; i.focus(); } }; }, 0);
-  const v = await form('💬 اسأل المحاور', [{ k: 'q', label: `اكتب أو اتكلم — اتعرفت على ${X.list.length} محور`, type: 'text', value: pre != null ? pre : (S.set.lastAsk || '') }], 'تنفيذ', mic + ASK_HELP);
+  const v = await form('🧠 المساعد', [{ k: 'q', label: `اكتب أو اتكلم — اتعرفت على ${X.list.length} محور`, type: 'text', value: pre != null ? pre : (S.set.lastAsk || '') }], 'تنفيذ', mic + ASK_HELP);
   if (!v || !v.q.trim()) return;
   S.set.lastAsk = v.q.trim(); saveSet();
   runAsk(v.q);
@@ -4184,3 +4188,13 @@ async function stakeByIds(t) {
 
 window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, askExtras, askSearch, zoneMem, gridIsects, offIsects, describePos, findPointNo, gridSquare, textSearch, fieldCheck, pickGrid, gridHits, filtReq, filtCompute, applyFilt, VQ, vqCompute, vqSurf, vqRun, vqOpen }; // للتشخيص
 init();
+
+// ===== شريط المساعد الثابت =====
+(function () {
+  const bar = $('#qask'), inp = $('#qaIn'); if (!bar) return;
+  const go = () => { const q = inp.value.trim(); if (!q) return; if (!S.D) return toast('افتح لوحة الأول'); S.set.lastAsk = q; saveSet(); inp.blur(); runAsk(q); };
+  $('#qaGo').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+  $('#qaMic').onclick = async () => { if (!S.D) return toast('افتح لوحة الأول'); const t = await voiceAsk($('#qaMic')); if (t) { inp.value = t; go(); } };
+  const sync = () => { bar.hidden = !(S.D && !$('#home').hidden === false) ; };
+  setInterval(() => { const on = !!S.D && $('#home').hidden; if (bar.hidden === on) { bar.hidden = !on; resize(); } }, 600);
+})();
