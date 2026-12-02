@@ -3018,6 +3018,11 @@ function normCmd(txt) {
     .replace(/(?<![ء-ي])(?:ال)?(?:تقاطع|خط|الخط|نقطه تقاطع|تقاطع محور)\s+(?=[A-Za-z]\b|\d|[ء-ي]{1,4}\s+(?:مع|و|في)\s)/g, ' محور ')
     .replace(/(?<![ء-ي])(?:وقع|وقعلي|وقعلى|وقفلي|وقف|طلعلي|طلع لي|هاتلي|هات لي|جيبلي|جبلي|ورينى|ورني|ورنيلي)(?![ء-ي])/g, ' هات ')
     .replace(/(?<![ء-ي])ال(?=فيل[اهة])/g, '');
+  s = s.replace(/(?<![ء-ي])(?:ال)?(?:اكساد|اكسز|اكسسات|اكساط|اكسيس)(?![ء-ي])/g, ' اكسات ')
+    .replace(/(?<![ء-ي])(?:عاوزك|عايزك|عاوزينك|عايزينك|عاوزين|عايزين|عاوزه|عايزه|عاوز|عايز|ممكن|لو سمحت|من فضلك|يا ريت|ياريت|تقدر|ينفع|محتاجك|محتاج|ابغي|اريد|بدي|لو تكرمت|يا باشا|يا هندسه|يا برنس)(?![ء-ي])/g, ' ')
+    .replace(/(?<![ء-ي])(?:ت|ي|ن)?(?:اوفسيت|افسيت|اوفست|افست)(?:لي|لى|لنا|ها|هم|له)?(?![ء-ي])/g, ' افست ')
+    .replace(/(?<![ء-ي])[وف]?(?:ت|ي|ن)طلع(?:لي|لى|لنا|ها|هم|له|لها)?(?![ء-ي])/g, ' طلع ')
+    .replace(/(?<![ء-ي])(ل)ي(ها|هم|ه)(?![ء-ي])/g, '$1$2');
   s = s.replace(/([A-Za-z])(\d)/g, '$1 $2').replace(/(\d)([A-Za-z])(?![A-Za-z])/g, (m, d, l) => d + ' ' + l).replace(new RegExp(`([${AR}])([A-Za-z0-9+])`, 'g'), '$1 $2').replace(new RegExp(`([A-Za-z0-9+])([${AR}])`, 'g'), '$1 $2');
   return s;
 }
@@ -3114,8 +3119,10 @@ async function voiceAsk(btn) {
   try {
     const m = await N.listen('قول المحاور، مثلاً: ايه واحد في فيلا 266');
     if (!m.length) { toast('ماسمعتش حاجة، جرب تاني'); return null; }
-    const sc = t => { const c = parseCmd(t); return c.pts.length * 3 + c.singles.length + (c.zone ? 1 : 0); };
-    return m.slice().sort((a, b) => sc(b) - sc(a))[0];
+    // كل بدائل السماع: نصلّح الأخطاء الشائعة (اكساد→اكسات…) ونختار الأوضح فهماً
+    const KW = /افست|مزاح|نقط|نقاط|فلتر|محاور|محور|اكسات|اكس|فيلا|احداثي|مقاس|ابعاد|جدول|مسافه|زاويه|مساحه|وقع|هات|طلع|خلي|سيب|شيل|اظهر|اخفي|تقاطع|ركز|وديني|دور|احفظ|تراجع|sdr|سدر/;
+    const sc = t => { const nt = normCmd(t); let c = { pts: [], singles: [], zone: null }; try { c = parseCmd(t); } catch (_) { } return c.pts.length * 3 + c.singles.length + (c.zone ? 1 : 0) + (nt.match(new RegExp(KW.source, 'g')) || []).length * 2; };
+    return m.slice().sort((a, b) => sc(b) - sc(a))[0].replace(/(?<![ء-ي])(ال)?اكساد(?![ء-ي])/g, '$1اكسات').replace(/(?<![ء-ي])(ال)?اكسز(?![ء-ي])/g, '$1اكسات');
   } catch (e) {
     toast(/not-allowed|permission/i.test(e.message) ? 'محتاج إذن المايك' : 'الصوت مش شغال هنا — حدّث الـ APK، أو استخدم مايك الكيبورد 🎤', 5000); return null;
   } finally { if (btn) { btn.textContent = o; btn.disabled = false; } }
@@ -3246,8 +3253,20 @@ function filtReq(nq, zone) {
 function filtCompute(req, zone) {
   const D = S.D, X = buildAxes() || { list: [], grids: new Map(), bub: [], circ: [] };
   let gz = null, Gz = null;
-  if (zone) { const RR = pickGrid([], zone); if (RR.err) return { err: RR.err }; gz = RR.g; Gz = RR.G; }
-  const grids = [...X.grids.entries()].filter(([g]) => gz == null || g === gz);
+  let ownAx = null, endPts = [];
+  if (zone) {
+    const RR = pickGrid([], zone); if (RR.err) return { err: RR.err }; gz = RR.g; Gz = RR.G;
+    // حدود الفيلا نفسها (محاورها هي بس) — الشبكة ممكن تكون متوصلة بفلل جنبها
+    try {
+      const F = gridFams(RR.g, RR.a), fa = F.lets.concat(F.nums).map(f => f.a);
+      if (fa.length >= 2) {
+        const xs = fa.flatMap(a => [a.A.x, a.B.x]), ys = fa.flatMap(a => [a.A.y, a.B.y]);
+        Gz = { ...RR.G, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+        ownAx = new Set(fa.map(a => a.pi)); for (const a of fa) { const L = Math.hypot(a.B.x - a.A.x, a.B.y - a.A.y) || 1, ux = (a.B.x - a.A.x) / L, uy = (a.B.y - a.A.y) / L; endPts.push({ x: a.A.x, y: a.A.y, ux: -ux, uy: -uy }, { x: a.B.x, y: a.B.y, ux, uy }); }
+      }
+    } catch (_) { }
+  }
+  const grids = [...X.grids.entries()].filter(([g]) => gz == null || g === gz).map(([g, G]) => [g, g === gz && Gz ? Gz : G]);
   const noGrid = !X.grids.size;
   const HC = 40, gh = new Map();
   for (const [g, G] of grids) {
@@ -3255,28 +3274,29 @@ function filtCompute(req, zone) {
     for (let i = Math.floor((G.bb[0] - p - 6) / HC); i <= Math.floor((G.bb[2] + p + 6) / HC); i++) for (let j = Math.floor((G.bb[1] - p - 6) / HC); j <= Math.floor((G.bb[3] + p + 6) / HC); j++) { const k = i * 2097152 + j; let l = gh.get(k); if (!l) gh.set(k, l = []); l.push([g, G, p]); }
   }
   const inG = (x, y, extra = 0) => { if (noGrid) return 0; const l = gh.get(Math.floor(x / HC) * 2097152 + Math.floor(y / HC)); if (!l) return null; for (const [g, G, p] of l) { const q = p + extra; if (x >= G.bb[0] - q && x <= G.bb[2] + q && y >= G.bb[1] - q && y <= G.bb[3] + q) return g; } return null; };
+  const own = () => true;
   const K = { ar: { p: new Set(), t: new Set(), d: new Set() }, ax: { p: new Set() }, lb: { t: new Set() }, vl: { t: new Set() }, pt: { p: new Set(), d: new Set() }, pn: { t: new Set() } };
   const med = a => { if (!a.length) return 0; const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
   if (req.want.ar && Gz) {
     const p = 3, b = Gz.bb, inb = (x, y) => x >= b[0] - p && x <= b[2] + p && y >= b[1] - p && y <= b[3] + p;
-    D.polys.forEach((P, i) => { const q = P.bb; if (q && inb((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) && q[2] - q[0] < (b[2] - b[0]) * 1.5 + 10) K.ar.p.add(i); });
-    for (const t of D.texts) if (inb(t.x, t.y)) K.ar.t.add(t);
-    for (const d of D.dots) if (inb(d.x, d.y)) K.ar.d.add(d);
+    D.polys.forEach((P, i) => { const q = P.bb; if (q && inb((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) && own((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) && q[2] - q[0] < (b[2] - b[0]) * 1.5 + 10) K.ar.p.add(i); });
+    for (const t of D.texts) if (inb(t.x, t.y) && own(t.x, t.y)) K.ar.t.add(t);
+    for (const d of D.dots) if (inb(d.x, d.y) && own(d.x, d.y)) K.ar.d.add(d);
   }
   // المحاور ودوايرها وأسماءها
-  for (const a of X.list) if (gz == null || a.g === gz) K.ax.p.add(a.pi);
+  for (const a of X.list) if (gz == null || (ownAx ? ownAx.has(a.pi) : a.g === gz)) K.ax.p.add(a.pi);
   const lblT = new Set();
-  for (const c of X.bub) { if (inG(c.x, c.y, c.r * 3) == null) continue; K.ax.p.add(c.i); K.lb.t.add(c.t); }
+  for (const c of X.bub) { if (inG(c.x, c.y, c.r * 3) == null) continue; if (endPts.length && !endPts.some(q => { const dx = c.x - q.x, dy = c.y - q.y, al = dx * q.ux + dy * q.uy, pe = Math.abs(-dx * q.uy + dy * q.ux); return pe <= c.r * 1.2 + 0.1 && al >= -c.r && al <= c.r * 3 + 0.6; })) continue; K.ax.p.add(c.i); K.lb.t.add(c.t); }
   for (const c of X.bub) lblT.add(c.t);
   // النقط: POINT جوه المباني (من غير Defpoints) + دواير النقط الصغيرة
   const dp = new Set(); D.layers.forEach((l, i) => { if (/^defpoints$/i.test(l.name)) dp.add(i); });
   const PH = 2, ph = new Map(), addP = (x, y) => { const k = Math.floor(x / PH) * 2097152 + Math.floor(y / PH); let l = ph.get(k); if (!l) ph.set(k, l = []); l.push(x, y); };
-  for (const d of D.dots) { if (dp.has(d.L)) continue; if (inG(d.x, d.y, 1) == null) continue; K.pt.d.add(d); addP(d.x, d.y); }
+  for (const d of D.dots) { if (dp.has(d.L)) continue; if (inG(d.x, d.y, 1) == null || !own(d.x, d.y)) continue; K.pt.d.add(d); addP(d.x, d.y); }
   const bubR = med(X.bub.map(c => c.r)) || 0.4, isNodeL = L => /node|point|pnt|pts|نقط|survey|stake/i.test(D.layers[L].name);
   const nearP = (x, y, r) => { const i0 = Math.floor((x - r) / PH), i1 = Math.floor((x + r) / PH), j0 = Math.floor((y - r) / PH), j1 = Math.floor((y + r) / PH); for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const l = ph.get(i * 2097152 + j); if (l) for (let k = 0; k < l.length; k += 2) if (Math.hypot(l[k] - x, l[k + 1] - y) <= r) return true; } return false; };
   for (const c of X.circ || []) {
     if (c.r >= Math.min(0.3, bubR * 0.6) || K.ax.p.has(c.i)) continue;
-    if (inG(c.x, c.y, 1) == null) continue;
+    if (inG(c.x, c.y, 1) == null || !own(c.x, c.y)) continue;
     if (isNodeL(D.polys[c.i].L) || nearP(c.x, c.y, Math.max(0.05, c.r * 1.5))) { K.pt.p.add(c.i); addP(c.x, c.y); }
   }
   // رقم الفيلا: رقم خطه أكبر من أسماء المحاور، جوه/جنب المبنى، ومش لازق في نقطة (ده يبقى رقم نقطة)، والأكبر في مبناه
@@ -3284,8 +3304,8 @@ function filtCompute(req, zone) {
   const VRE = /^(?:\d{1,5}[A-Z]?|[A-Z]{1,3}[-\s]?\d{3,5}[A-Z]?)$/i, PRE = /^[A-Z]{0,3}[-_.]?\d{1,6}[A-Z]?$/i;
   const vc = [], hmx = new Map();
   for (const t of D.texts) {
-    if (lblT.has(t)) continue; const s = t.s.trim(); if (!VRE.test(s) || t.h < hL * 1.35) continue;
-    const g = inG(t.x, t.y, t.h * 2); if (g == null) continue;
+    if (lblT.has(t)) continue; const s = t.s.trim(); if (!VRE.test(s) || t.h < hL * 1.35) continue; if (zone && s.toUpperCase() !== String(zone).toUpperCase()) continue;
+    const g = inG(t.x, t.y, t.h * 2); if (g == null || !own(t.x, t.y)) continue;
     if (nearP(t.x, t.y, Math.min(0.8, Math.max(0.3, t.h * 1.6)))) continue;
     vc.push([t, g]); hmx.set(g, Math.max(hmx.get(g) || 0, t.h));
   }
@@ -3294,7 +3314,7 @@ function filtCompute(req, zone) {
   // دواير بدون مركز (meta.circle صغيرة) اتعملت فوق؛ النقط من البلوكات (+) اتغطت بالـ POINT
   for (const t of D.texts) {
     if (lblT.has(t) || vlT.has(t)) continue; const s = t.s.trim(); if (s.length > 8 || !PRE.test(s)) continue;
-    if (nearP(t.x, t.y, Math.max(0.8, t.h * 5))) K.pn.t.add(t);
+    if (nearP(t.x, t.y, Math.max(0.8, t.h * 5)) && own(t.x, t.y)) K.pn.t.add(t);
   }
   return { K, Gz, gz };
 }
@@ -3655,8 +3675,59 @@ function askSearch(q) {
   }
   return false;
 }
+// ================= أوامر موسّعة 4: أبعاد المحاور / نقط كل المحاور (متأفست أو لا) =================
+function dimAxes(zm) {
+  const RR = pickGrid([], zm.zone); if (RR.err) { axesErr(RR); return true; }
+  const F = gridFams(RR.g, RR.a); if (!F.lets.length || !F.nums.length) { toast('مفيش محاور كفاية في المبنى ده'); return true; }
+  const zid = zm.zone || villaName(RR.g, RR.a.x, RR.a.y);
+  const allP = []; for (const a of F.lets) for (const b of F.nums) { const p = axisX(a.a, b.a); if (p) allP.push(p); }
+  if (!allP.length) { toast('المحاور مش بتتقاطع'); return true; }
+  const C = { x: allP.reduce((t, p) => t + p.x, 0) / allP.length, y: allP.reduce((t, p) => t + p.y, 0) / allP.length };
+  snapshot(); const rows = []; let n = 0;
+  const pushDim = (P, Q, mag) => {
+    const vx = Q.x - P.x, vy = Q.y - P.y, L = Math.hypot(vx, vy); if (L < 1e-6) return;
+    const nx = -vy / L, ny = vx / L, mx = (P.x + Q.x) / 2 - C.x, my = (P.y + Q.y) / 2 - C.y, sg = (mx * nx + my * ny) >= 0 ? 1 : -1;
+    S.objs.push({ t: 'dim', a: { x: P.x, y: P.y }, b: { x: Q.x, y: Q.y }, off: sg * mag }); n++;
+  };
+  const run = (fam, ref, ttl) => {
+    const P = fam.map(f => ({ l: f.lbl, p: axisX(f.a, ref.a) })).filter(o => o.p); if (P.length < 2) return;
+    const d = (u, v) => Math.hypot(v.x - u.x, v.y - u.y), parts = [];
+    for (let i = 0; i < P.length - 1; i++) { pushDim(P[i].p, P[i + 1].p, 1.5); parts.push(`${P[i].l}←${P[i + 1].l}: ${d(P[i].p, P[i + 1].p).toFixed(2)}`); }
+    if (P.length > 2) { pushDim(P[0].p, P[P.length - 1].p, 3.2); parts.push(`الإجمالي: ${d(P[0].p, P[P.length - 1].p).toFixed(2)}`); }
+    rows.push([ttl, '⁦' + parts.join('  •  ') + '⁩']);
+  };
+  run(F.lets, F.nums[0], 'بين الحروف (م)'); run(F.nums, F.lets[0], 'بين الأرقام (م)');
+  if (!n) { toast('معرفتش أرسم الأبعاد'); return true; }
+  S.show.dims = true; changed();
+  { const xs = allP.map(p => p.x), ys = allP.map(p => p.y); zoomToXY(C.x, C.y, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.9 + 10); }
+  showResult(`📏 أبعاد المحاور${zTxt(zid, zm.zone ? zm.mem : 'scr')}`, [['اتعمل', `${n} بُعد على اللوحة`], ...rows], [{ t: 'تمام', pri: true, fn: hideResult }, { t: '↩ تراجع', fn: () => { undo(); hideResult(); } }]);
+  return true;
+}
+function askExtras4(q) {
+  const nq = normCmd(q);
+  const qNoPt = q.replace(/(?:ال|ل|لل|ب)?(?:نقطه|نقطة|نقط|نقاط|بوينت|point)\s*(?:رقم|نمرة)?\s*[A-Za-z]{0,3}\s?[-_]?\s?\d{1,6}[A-Za-z]?/gi, ' ');
+  const c0 = parseCmd(qNoPt), zm = zoneMem(c0.zone);
+  const AXW = /(?:محاور|محور|اكسات|اكس|تقاطعات)/;
+  const isOffW = /فس[تي]|مزاح|ازاح|offset|زحزح/i.test(nq);
+  // أبعاد/مقاسات كل المحاور وترسمها
+  if (/(?:مقاس|مقاسات|ابعاد|ديمنشن|dimension|dims?|قياسات)/i.test(nq) && AXW.test(nq) && !/(?:^|\s)(?:اخفي|شيل|اظهر|اقفل|اطفي)\s/.test(nq) && !isOffW && !/مسافه\s+(?:بين|من)\s+[A-Z0-9]/.test(nq) && !/[A-Z]\s*(?:مع|-)\s*\d.*[A-Z]\s*(?:مع|-)\s*\d/.test(nq)) return dimAxes(zm);
+  // نقط على كل تقاطعات الفيلا (من غير أوفست): «نقط لكل محاور الفيلا / للمحاور الرئيسية / الاصلية / مش المتأفستة»
+  const POINTW = /(?:نقط|نقاط|بوينت|توقيع|point)/i;
+  const MAINW = /(?:الرئيسي[هة]?|الاصلي[هة]?|الاساسي[هة]?|الامتافست[هة]?|مش\s*متافست[هة]?|غير\s*متافست[هة]?|من غير افست|بدون افست|قبل الافست)/;
+  if (POINTW.test(nq) && AXW.test(nq) && (!isOffW || MAINW.test(nq)) && !/[A-Z]\s*(?:مع|-)\s*\d/.test(nq) && !/(?:^|\s)(?:اخفي|شيل|اظهر|اقفل|فلتر|خلي|سيب)\s/.test(nq)) {
+    const RR = pickGrid([], zm.zone); if (RR.err) { axesErr(RR); return true; }
+    const zid = zm.zone || villaName(RR.g, RR.a.x, RR.a.y), list = gridIsects(RR, zid);
+    if (!list.length) { toast('مفيش تقاطعات في المبنى ده'); return true; }
+    const opts = { code: 'AXIS', src: 'تقاطعات محاور', file: 'stake' + (zid ? '_' + zid : ''), sdr: WANT_SDR.test(nq) };
+    if (!/(?:^|\s)(?:جدول|كشف)\s+(?:بس|فقط)|بدون\s+نقط/.test(nq)) { addPtsList(list, opts.code, opts.src); opts.added = true; }
+    showPtsTable(`🧾 نقط كل المحاور${zTxt(zid, zm.zone ? zm.mem : 'scr')}`, list, [], opts);
+    return true;
+  }
+  return false;
+}
 function askExtras(q) {
   const nq = normCmd(q);
+  if (askExtras4(q)) return true;
   if (askExtras3(q)) return true;
   if (askExtras2(q)) return true;
   // متابعة على آخر أوفست: «خليها 40 سم» / «اقلبها» / «بره»
