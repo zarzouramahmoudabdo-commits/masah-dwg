@@ -185,3 +185,17 @@ html.light .nv-d{color:#123} html.light .nv-dir{color:#0d3d35}
 #qask input{flex:1;min-width:0;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--tx);padding:0 10px;font:inherit;font-size:15px}
 #qask .btn{height:40px;padding:0 14px}
 #qask .qb{height:40px;width:40px;font-size:18px}
+
+#pBar{display:none!important}
+#topTools{position:absolute;right:8px;top:30px;display:flex;gap:4px;padding:4px;border-radius:14px;background:rgba(29,35,43,.88);border:1px solid var(--line);z-index:5}
+#topTools button{width:38px;height:36px;border-radius:10px;border:0;background:none;font-size:19px;color:var(--tx)}
+#topTools button:active{background:var(--acc2)}
+html.light #topTools{background:rgba(255,255,255,.92)}
+#favs{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;align-items:center;z-index:5}
+#favs .fv{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:rgba(29,35,43,.9);font-size:20px;color:var(--tx);box-shadow:0 2px 8px #0006}
+#favs .fvT{background:var(--acc);color:#fff;font-size:22px;font-weight:700}
+html.light #favs .fv{background:rgba(255,255,255,.95)}
+#ghost{position:fixed;z-index:60;display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:14px;background:rgba(20,26,32,.72);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.15);color:#fff;opacity:.92;pointer-events:none;max-height:60vh;overflow:hidden;font-size:13px}
+#ghost[hidden]{display:none}
+#ghost span{white-space:nowrap;line-height:1.7}#ghost b{font-weight:400;margin-inline-end:8px}
+.cat{-webkit-touch-callout:none;user-select:none}

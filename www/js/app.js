@@ -1391,6 +1391,8 @@ async function settingsSheet() {
       <div class="fld"><label>حجم خط الأرقام</label><select data-k="labelPx">${[10, 12, 14, 16, 18].map(o => `<option ${S.set.labelPx == o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
       <div class="fld"><label>الرقم التالي للنقط</label><input data-k="nextId" dir="ltr" inputmode="numeric" value="${S.set.nextId}"></div>
     </div>
+    <label class="chk"><input type="checkbox" id="stSnap" ${S.set.snapOn ? 'checked' : ''}> 🧲 تشغيل الالتقاط (OSNAP)</label>
+    <div class="menu" style="margin:6px 0"><button id="stSnapM">🧲 <span>أنواع الالتقاط<small>نهاية / منتصف / تقاطع …</small></span></button></div>
     <label class="chk"><input type="checkbox" data-k="light" ${S.set.light ? 'checked' : ''}> خلفية بيضاء</label>
     <label class="chk"><input type="checkbox" data-k="aim" ${S.set.aim ? 'checked' : ''}> مؤشر التصويب فوق الإصبع (عند السحب)</label>
     <label class="chk"><input type="checkbox" id="stAwake" ${S.set.awake ? 'checked' : ''}> إبقاء الشاشة منورة (للشغل في الموقع)</label>
@@ -1418,6 +1420,8 @@ async function settingsSheet() {
   s.querySelector('#stApk').onclick = async () => { if (!N.isNative()) return toast('هذه نسخة الويب — حمّل الـ APK من صفحة الإصدارات'); const u = await UP.apkUpdateAvailable(); if (u) UP.doInstallApk(u.url, toast); else toast('✓ التطبيق على أحدث بناء'); };
   s.querySelector('#stStyle').onclick = styleSheet;
   s.querySelector('#stCrs').onclick = () => crsMenu();
+  s.querySelector('#stSnap').onchange = e => { S.set.snapOn = e.target.checked; saveSet(); snapBadge(); };
+  s.querySelector('#stSnapM').onclick = () => snapSheet();
   s.querySelector('#stAwake').onchange = e => setAwake(e.target.checked);
   if (S.pid) s.querySelector('#stNew').onclick = async () => { closeSheet(); if (await confirmBox('مسح كل النقط والخطوط والأبعاد والمساحات؟', 'مسح')) { snapshot(); S.points = []; S.objs = []; reindex(); S.set.nextId = 1; S.set.prefix = ''; saveSet(); changed(); } };
   if (S.pid) s.querySelector('#stClose').onclick = () => { closeSheet(); goHome(); };
@@ -1432,7 +1436,7 @@ function snapSheet() {
   s.querySelectorAll('[data-m]').forEach(i => i.onchange = () => { S.set.snapModes = [...s.querySelectorAll('[data-m]:checked')].map(x => x.dataset.m); saveSet(); snapBadge(); });
 }
 function snapBadge() {
-  const sb = $('#snapBadge'); sb.textContent = S.set.snapOn ? '🧲 OSNAP' : '🧲 OFF'; sb.classList.toggle('off', !S.set.snapOn);
+  const sb = $('#snapBadge'); if (!sb) return; sb.textContent = S.set.snapOn ? '🧲 OSNAP' : '🧲 OFF'; sb.classList.toggle('off', !S.set.snapOn);
   document.querySelector('[data-act=snap]')?.classList.toggle('off-snap', !S.set.snapOn);
 }
 function helpSheet() {
@@ -2943,7 +2947,8 @@ function offX(a, oa, b, ob) {
   return { x: p.x + t * u.ux, y: p.y + t * u.uy };
 }
 // اتجاهات الإزاحة الممكنة لمحور: [+1] أو [-1] أو الاتنين لو مش محدد
-function offSigns(e, a, g) {
+function offSigns(e, a, g) { const r = offSigns0(e, a, g); return e.off && e.off.flip ? r.map(x => -x) : r; }
+function offSigns0(e, a, g) {
   if (!e.off) return [0];
   const X = buildAxes(), G = X.grids.get(g);
   const m0 = axMid(a), inG = l => nearestAx(l, g, m0.x, m0.y);
@@ -2993,8 +2998,8 @@ function solvePoint(pt, grid) {
 }
 const sideName = (e, a, s, g) => { // وصف ناحية الإزاحة: ناحية B / بره
   if (!e.off || !s) return '';
-  const X = buildAxes(); const fam = [...new Set(X.list.filter(z => z.g === g && isNumL(z.lbl) === isNumL(a.lbl)).map(z => z.lbl))].sort(lblCmp);
-  let best = null; for (const l of fam) { if (l === a.lbl) continue; const m0 = axMid(a), t = nearestAx(l, g, m0.x, m0.y); if (!t) continue; const m = axMid(t), d = axSd(a, m.x, m.y); if (Math.sign(d) === s && (!best || Math.abs(d) < best.d)) best = { l, d: Math.abs(d) }; }
+  const m0 = axMid(a), F = gridFams(g, m0), fam = (isNumL(a.lbl) ? F.nums : F.lets);
+  let best = null; for (const f of fam) { if (f.lbl === a.lbl) continue; const m = axMid(f.a), d = axSd(a, m.x, m.y); if (Math.sign(d) === s && (!best || Math.abs(d) < best.d)) best = { l: f.lbl, d: Math.abs(d) }; }
   return best ? `ناحية \u2066${best.l}\u2069` : 'لبره';
 };
 
@@ -3327,6 +3332,7 @@ function applyFilt(q, silent) {
 function filterAsk(q) { applyFilt(q, false); }
 // أوفست محور: يرسم خط موازي للمحور بالمسافة والناحية المطلوبة
 function offsetAxes(c) {
+  if (!c._redo) S.lastOff = JSON.parse(JSON.stringify({ singles: c.singles, zone: c.zone, zMem: c.zMem, raw: c.raw, batch: c.batch }));
   const es = c.singles.filter(e => e.off);
   const labels = [...new Set(es.flatMap(e => [e.lbl, ...(e.off.dir && e.off.dir !== 'in' && e.off.dir !== 'out' ? [e.off.dir] : [])]))];
   const RR = pickGrid(labels, c.zone); if (RR.err) return axesErr(RR);
@@ -3646,6 +3652,23 @@ function askSearch(q) {
 }
 function askExtras(q) {
   const nq = normCmd(q);
+  // متابعة على آخر أوفست: «خليها 40 سم» / «اقلبها» / «بره»
+  if (S.lastOff && S.lastOff.singles.length && !/(?:مع|فيلا|في\s*\d)/.test(nq) && /(?:^|\s)(?:خليها|خليه|خلي|بقيها|بقي|اجعلها|غيرها|غير)\s|(?:^|\s)(?:اقلبها|اعكسها|اعكس|اقلب|الناحيه التانيه|الناحيه الثانيه|العكس)(?![ء-ي])|^\s*(?:لجوه|لبره|جوه|بره|لداخل|للخارج)\s*$/.test(nq)) {
+    const c = parseCmd(q), D0 = c.toks.find(t => t.t === 'D'), R0 = c.toks.find(t => t.t === 'R' && (t.v === 'in' || t.v === 'out'));
+    const flip = /اقلب|اعكس|التانيه|الثانيه|العكس/.test(nq);
+    if (D0 || R0 || flip) {
+      const L = JSON.parse(JSON.stringify(S.lastOff)); const sg = L.singles;
+      for (const e of sg) if (e.off) {
+        if (D0) { e.off.v = D0.v; e.off.dflt = false; }
+        if (R0) e.off.dir = R0.v;
+        if (flip) { if (e.off.dir === 'in') e.off.dir = 'out'; else if (e.off.dir === 'out') e.off.dir = 'in'; else e.off.flip = !e.off.flip; }
+      }
+      undo(); const c2 = { singles: sg, pts: [], zone: L.zone, zMem: L.zMem, raw: L.raw, batch: L.batch, _redo: true }; offsetAxes(c2); S.lastOff = L; S.lastOff.singles = sg; return true;
+    }
+  }
+  // نقطة على محور بعد مسافة من محور تاني: «نقطة على محور A بعد 2.5 م من 1 ناحية 2»
+  { const m = nq.match(/(?:نقطه|بوينت)\s*(?:علي|على|ع)\s*(?:محور|اكس)?\s*([A-Za-z]|\d+)\s*(?:بعد|علي بعد|تبعد)\s*(.+?)\s*(?:من|عن)\s*(?:محور|اكس)?\s*([A-Za-z]|\d+)\s*(?:(?:ناحيه|ناحية|ناحيت|ناحيه|ل|لحد)\s*(?:محور|اكس)?\s*([A-Za-z]|\d+))?(.*)$/);
+    if (m) { const sd = m[4] ? ` ناحيه ${m[4]}` : ''; const q2 = `${m[3]} متأفست ${m[2]}${sd} مع ${m[1]} ${m[5] || ''}`; if (S.D) { runAsk(q2); return true; } } }
   if (/(?:انسي|انسى|امسح|الغي)\s*(?:ال)?(?:فيلا|فيله)/.test(nq)) { lzSet(null); toast('خلاص — هاخد الأقرب لنص الشاشة'); return true; }
   // أنا فين / راجع
   if (/(?:^|\s)(?:انا فين|احنا فين|انا واقف فين|مكاني|موقعي|where am i)/i.test(nq)) { fieldCheck(q, 'where'); return true; }
@@ -4197,4 +4220,48 @@ init();
   $('#qaMic').onclick = async () => { if (!S.D) return toast('افتح لوحة الأول'); const t = await voiceAsk($('#qaMic')); if (t) { inp.value = t; go(); } };
   const sync = () => { bar.hidden = !(S.D && !$('#home').hidden === false) ; };
   setInterval(() => { const on = !!S.D && $('#home').hidden; if (bar.hidden === on) { bar.hidden = !on; resize(); } }, 600);
+})();
+
+// ===== أزرار عايمة: رجوع/عودة فوق + المفضلة تحت =====
+(function () {
+  const st = $('#stage');
+  const top = document.createElement('div'); top.id = 'topTools';
+  top.innerHTML = '<button data-act="undo" title="تراجع">↶</button><button data-act="redo" title="إعادة">↷</button><button data-act="zoom-ext" title="عرض الكل">⤢</button><button data-act="menu-export" title="حفظ/تصدير">💾</button>';
+  st.appendChild(top);
+  const fav = document.createElement('div'); fav.id = 'favs'; st.appendChild(fav);
+  const DEF = ['ask', 'dist', 'stake'];
+  const catItems = () => CATS.flatMap(c => (c.items || []).map(([kind, k, ic, t]) => ({ kind, k, ic, t })));
+  const use = () => (S.set.use = S.set.use || {});
+  const renderFav = () => {
+    const all = catItems(), u = use();
+    const ids = Object.keys(u).filter(k => all.some(i => i.k === k) && !['undo', 'redo', 'snap'].includes(k)).sort((a, b) => u[b] - u[a]);
+    for (const d of DEF) if (!ids.includes(d)) ids.push(d);
+    const list = ids.slice(0, 4).map(k => all.find(i => i.k === k)).filter(Boolean);
+    const open = S.set.favOpen !== false;
+    fav.innerHTML = (open ? list.map(i => `<button class="fv" ${i.kind === 'tool' ? `data-tool="${i.k}"` : `data-act="${i.k}"`} title="${i.t}">${i.ic}</button>`).join('') : '') + `<button class="fv fvT" id="favT">${open ? '›' : '‹'}</button>`;
+    fav.querySelector('#favT').onclick = () => { S.set.favOpen = !open; saveSet(); renderFav(); };
+  };
+  document.addEventListener('click', e => {
+    const b = e.target.closest('#panel [data-tool],#panel [data-act],#favs [data-tool],#favs [data-act]'); if (!b) return;
+    const k = b.dataset.tool || b.dataset.act; if (['undo', 'redo'].includes(k)) return;
+    const u = use(); u[k] = (u[k] || 0) + 1; saveSet(); setTimeout(renderFav, 50);
+  }, true);
+  renderFav();
+  // ضغطة طويلة على أيقونة تحت = معاينة خفيفة لمحتواها
+  const gh = document.createElement('div'); gh.id = 'ghost'; gh.hidden = true; document.body.appendChild(gh);
+  let tm = null, shown = false;
+  const hide = () => { clearTimeout(tm); gh.hidden = true; };
+  $('#cats').addEventListener('pointerdown', e => {
+    const b = e.target.closest('[data-cat]'); if (!b) return; shown = false;
+    tm = setTimeout(() => {
+      const c = CATS.find(x => x.k === b.dataset.cat); if (!c || !c.items) return;
+      shown = true; if (navigator.vibrate) try { navigator.vibrate(15); } catch (_) { }
+      gh.innerHTML = c.items.map(([, , ic, t]) => `<span><b>${ic}</b>${t}</span>`).join('');
+      const r = b.getBoundingClientRect(); gh.hidden = false;
+      const w = gh.offsetWidth; gh.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px'; gh.style.bottom = (innerHeight - r.top + 8) + 'px';
+    }, 420);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('#cats').addEventListener(ev, () => { clearTimeout(tm); if (shown) setTimeout(() => { gh.hidden = true; }, 700); });
+  $('#cats').addEventListener('click', e => { if (shown) { e.stopPropagation(); e.preventDefault(); shown = false; } }, true);
+  $('#cats').addEventListener('contextmenu', e => e.preventDefault());
 })();
