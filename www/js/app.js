@@ -3353,9 +3353,9 @@ function offsetAxes(c) {
   changed();
   { const bx = made.flatMap(m => m.o.v); const xs = bx.map(p => p.x), ys = bx.map(p => p.y); S.flash = null; zoomToXY((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.3); }
   const zid = c.zone || villaName(RR.g, RR.a.x, RR.a.y);
-  const pts = auto => { const list = offIsects(made, RR, zid); if (!list.length) return toast('مفيش محاور بتقطع خط الأوفست'); const opts = { code: 'AXOFF', src: 'أوفست محاور', file: 'offset' + (zid ? '_' + zid : ''), undo: true, sdr: WANT_SDR.test(normCmd(c.raw || '')) }; if (auto) { addPtsList(list, opts.code, opts.src); opts.added = true; opts.undoPts = true; } showPtsTable(`📍 نقط تقاطع الأوفست${zTxt(c.zone, c.zMem)}`, list, made.length <= 4 ? made.map(m => [`محور \u2066${m.e.lbl}\u2069`, `${fmtN(m.e.off.v)} م ${sideName(m.e, m.a, m.sg[m.i % m.sg.length], RR.g)}`]) : [['خطوط الأوفست', String(made.length)]], opts); };
+  const pts = auto => { const list = offIsects(made, RR, zid); if (!list.length) return toast('مفيش محاور بتقطع خط الأوفست'); const opts = { code: 'AXOFF', src: 'أوفست محاور', file: 'offset' + (zid ? '_' + zid : ''), undo: true, sdr: WANT_SDR.test(normCmd(c.raw || '')) }; if (auto) { addPtsList(list, opts.code, opts.src); opts.added = true; opts.undoPts = true; } showPtsTable(`📍 نقط تقاطع الأوفست${c.zone ? zTxt(c.zone, c.zMem) : zTxt(zid, 'scr')}`, list, made.length <= 4 ? made.map(m => [`محور \u2066${m.e.lbl}\u2069`, `${fmtN(m.e.off.v)} م ${sideName(m.e, m.a, m.sg[m.i % m.sg.length], RR.g)}`]) : [['خطوط الأوفست', String(made.length)]], opts); };
   if (/نقط|نقاط|تقاطع|بوينت|point/i.test(normCmd(c.raw || '')) || WANT_SDR.test(normCmd(c.raw || ''))) return pts(true);
-  const show = () => showResult(`📏 أوفست${zTxt(c.zone, c.zMem)}`, (made.length > 6 ? [['عدد الخطوط', `${made.length} محور • ${fmtN(made[0].e.off.v)} م ${made[0].e.off.dir === 'in' ? 'لجوه' : made[0].e.off.dir === 'out' ? 'لبره' : ''}`]] : made.map(m => [`محور ${m.e.lbl}`, `${fmtN(m.e.off.v)} م ${sideName(m.e, m.a, m.sg[m.i % m.sg.length], RR.g)}${m.e.off.dflt ? ' (اعتبرتها 1 م)' : ''}`])),
+  const show = () => showResult(`📏 أوفست${c.zone ? zTxt(c.zone, c.zMem) : zTxt(zid, 'scr')}`, (made.length > 6 ? [['عدد الخطوط', `${made.length} محور • ${fmtN(made[0].e.off.v)} م ${made[0].e.off.dir === 'in' ? 'لجوه' : made[0].e.off.dir === 'out' ? 'لبره' : ''}`]] : made.map(m => [`محور ${m.e.lbl}`, `${fmtN(m.e.off.v)} م ${sideName(m.e, m.a, m.sg[m.i % m.sg.length], RR.g)}${m.e.off.dflt ? ' (اعتبرتها 1 م)' : ''}`])),
     [{ t: 'تمام', pri: true, fn: hideResult }, { t: '📍 نقط على التقاطعات', fn: () => pts(false) }, ...made.filter(m => m.sg.length > 1).map(m => ({ t: `⇄ ناحية ${m.e.lbl} التانية`, fn: () => { m.i++; m.o.v = m.mk(m.sg[m.i % m.sg.length]); changed(); show(); } })), { t: '↶ تراجع', fn: () => { undo(); hideResult(); } }]);
   show();
 }
@@ -3373,7 +3373,7 @@ function zoneMem(z) {
   if (gridDist(RR.G, c) > 0) for (const [g, G] of X.grids) if (g !== RR.g && gridDist(G, c) === 0) return { zone: null, mem: false };
   return { zone: lz, mem: true };
 }
-const zTxt = (z, mem) => z ? ` (${z}${mem ? ' • آخر فيلا' : ''})` : '';
+const zTxt = (z, mem) => z ? ` (${z}${mem === 'scr' ? ' • الفيلا اللي على الشاشة' : mem ? ' • آخر فيلا' : ''})` : '';
 // المحاور الفريدة في مبنى، كل اسم بأقرب محور للمرجع
 function gridFams(g, ref) {
   const X = buildAxes(), as = X.list.filter(a => a.g === g);
