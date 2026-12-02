@@ -184,6 +184,10 @@ public class SurveyFilesPlugin extends Plugin {
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+            // وقت صمت أطول عشان ما يقفلش في نص الكلام
+            i.putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 6000L);
+            i.putExtra("android.speech.extra.SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS", 5000L);
+            i.putExtra("android.speech.extra.SPEECH_INPUT_MINIMUM_LENGTH_MILLIS", 15000L);
             String prompt = call.getString("prompt", null);
             if (prompt != null) i.putExtra(RecognizerIntent.EXTRA_PROMPT, prompt);
             startActivityForResult(call, i, "speechResult");

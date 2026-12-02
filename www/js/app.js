@@ -3127,10 +3127,44 @@ async function voiceAsk(btn) {
     toast(/not-allowed|permission/i.test(e.message) ? 'محتاج إذن المايك' : 'الصوت مش شغال هنا — حدّث الـ APK، أو استخدم مايك الكيبورد 🎤', 5000); return null;
   } finally { if (btn) { btn.textContent = o; btn.disabled = false; } }
 }
+// ===== أوامر المسح/الإخفاء/الإظهار: لازم نفرّق بينهم (مسح = حذف نهائي، إخفاء = مؤقت) =====
+function askPre(q) {
+  const nq = normCmd(q);
+  const DIMW = '(?:ال)?(?:ابعاد|مقاسات|مقاس|ديمنشن|dimension|dims?|قياسات)';
+  const c0 = parseCmd(q), z = c0.zone;
+  const DEL = '(?:امسح|مسح|احذف|حذف|الغي|لغي|ازل|شيل)';
+  // مسح الأوفست (الخطوط اللي اتعملت) — مش «تراجع عن آخر حاجة»
+  if (new RegExp(`^\\s*${DEL}\\s*(?:كل)?\\s*(?:ال)?(?:خطوط\\s*)?(?:ا|او)فس[تي]ت?(?:\\s*(?:كله|بتاع|بتاعه)?)?(?:\\s*(?:في|ف)?\\s*(?:فيلا)?\\s*\\d{2,5})?\\s*$`).test(nq) || /^\s*(?:امسح|احذف|الغي|شيل)\s*(?:ال)?(?:اكسات|محاور)\s*(?:ال)?متافست[هة]?\s*$/.test(nq)) {
+    const L = S.objs.filter(o => o.t === 'line' && o.ofs && (!z || String(o.ofs.z) === String(z)));
+    if (!L.length) { if (S.lastOff) { undo(); return true; } toast('مفيش أوفست متسجل أمسحه'); return true; }
+    snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); toast(`اتمسح ${L.length} خط أوفست`); return true;
+  }
+  // مسح نقط الأوفست بس
+  if (new RegExp(`^\\s*${DEL}\\s*(?:ال)?(?:نقط|نقاط)\\s*(?:ال)?(?:ا|او)فس[تي]ت?|^\\s*${DEL}\\s*(?:ال)?(?:نقط|نقاط)\\s*(?:ال)?متافست[هة]?`).test(nq)) {
+    const n = S.points.filter(p => p.code === 'AXOFF').length; if (!n) { toast('مفيش نقط أوفست'); return true; }
+    snapshot(); S.points = S.points.filter(p => p.code !== 'AXOFF'); reindex(); changed(); redraw(); toast(`اتمسح ${n} نقطة أوفست`); return true;
+  }
+  // مسح كل النقط = حذف نهائي، يتأكد الأول
+  if (new RegExp(`^\\s*(?:امسح|مسح|احذف|حذف)\\s*(?:كل)?\\s*(?:ال)?(?:نقط|نقاط)\\s*(?:كلها)?\\s*$`).test(nq)) {
+    const n = S.points.length; if (!n) { toast('مفيش نقط في المشروع'); return true; }
+    showResult('⚠ مسح النقط', [['عدد النقط', String(n)], ['تنبيه', 'ده حذف نهائي للنقط من المشروع (فيه تراجع). لو عايز تخفيها بس قول: اخفي النقط']],
+      [{ t: '🗑 امسحهم', pri: true, fn: () => { snapshot(); S.points = []; S.ptMap.clear(); reindex(); changed(); redraw(); hideResult(); toast('اتمسحت النقط'); } }, { t: 'لأ', fn: hideResult }]);
+    return true;
+  }
+  // الأبعاد: إخفاء / إظهار / مسح
+  if (new RegExp(`^\\s*(?:اخفي|اخفى|اطفي|اقفل|شيل)\\s*${DIMW}\\s*$`, 'i').test(nq)) { S.show.dims = false; redraw(); toast('اتخفت الأبعاد'); return true; }
+  if (new RegExp(`^\\s*(?:اظهر|اظهرلي|ظهر|ظهرلي|ورجع|رجع|شغل|افتح|وريني|ورينا|ورني|ورينى)\\s*${DIMW}\\s*$`, 'i').test(nq)) { S.show.dims = true; redraw(); toast('اتظهرت الأبعاد'); return true; }
+  if (new RegExp(`^\\s*(?:امسح|مسح|احذف|حذف|الغي)\\s*${DIMW}\\s*$`, 'i').test(nq)) {
+    const L = S.objs.filter(o => o.t === 'dim' && o.dax); if (!L.length) { toast('مفيش أبعاد محاور أمسحها'); return true; }
+    snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); toast(`اتمسح ${L.length} بُعد`); return true;
+  }
+  return false;
+}
 function runAsk(q) {
   try { histPush(q); } catch (_) { }
   const nq = normCmd(q);
   if (!/(?<![\u0621-\u064A])(?:الا|ماعدا|غير)(?![\u0621-\u064A])/.test(nq) && (/(?:رجع|ارجع|رجعلي|اظهر|ظهر|ظهرلي|الغي|لغي)\s*(?:ال)?(?:فلتر|فلتره|اللوحه|كل الطبقات|الطبقات|كل حاجه|كله)/.test(nq) || /(?:شيل|الغي|لغي|امسح)\s*(?:ال)?(?:فلتر|فلتره)/.test(nq))) { layOn(); hideResult(); return; }
+  if (askPre(q)) return;
   if (askSearch(q)) return;
   const FCAT = /محاور|محور|اكسات|اكس|نقط|نقاط|نقطه|بوينت|ارقام|مسميات|اسماء|اسامي|الكتابه|فلل|فيلا|مباني|كل حاجه|الباقي/;
   const FVERB = new RegExp(`(?<![${AR}])(?:خلي|خليلي|سيب|سيبلي|شيل|شيلي|اخفي|امسح|اقفل|ظهر|اظهر|ظهرلي)(?![${AR}])`);
@@ -3687,7 +3721,7 @@ function dimAxes(zm) {
   const pushDim = (P, Q, mag) => {
     const vx = Q.x - P.x, vy = Q.y - P.y, L = Math.hypot(vx, vy); if (L < 1e-6) return;
     const nx = -vy / L, ny = vx / L, mx = (P.x + Q.x) / 2 - C.x, my = (P.y + Q.y) / 2 - C.y, sg = (mx * nx + my * ny) >= 0 ? 1 : -1;
-    S.objs.push({ t: 'dim', a: { x: P.x, y: P.y }, b: { x: Q.x, y: Q.y }, off: sg * mag }); n++;
+    S.objs.push({ t: 'dim', dax: 1, a: { x: P.x, y: P.y }, b: { x: Q.x, y: Q.y }, off: sg * mag }); n++;
   };
   const run = (fam, ref, ttl) => {
     const P = fam.map(f => ({ l: f.lbl, p: axisX(f.a, ref.a) })).filter(o => o.p); if (P.length < 2) return;
@@ -3738,7 +3772,7 @@ function askExtras4(q) {
   if (/(?:مقاس|مقاسات|ابعاد|ديمنشن|dimension|dims?|قياسات)/i.test(nq) && AXW.test(nq) && !/(?:^|\s)(?:اخفي|شيل|اظهر|اقفل|اطفي)\s/.test(nq) && !isOffW && !/مسافه\s+(?:بين|من)\s+[A-Z0-9]/.test(nq) && !/[A-Z]\s*(?:مع|-)\s*\d.*[A-Z]\s*(?:مع|-)\s*\d/.test(nq)) return dimAxes(zm);
   // نقط على كل تقاطعات الفيلا (من غير أوفست): «نقط لكل محاور الفيلا / للمحاور الرئيسية / الاصلية / مش المتأفستة»
   const MAINW = /(?:الرئيسي[هة]?|الاصلي[هة]?|الاساسي[هة]?|الامتافست[هة]?|مش\s*متافست[هة]?|غير\s*متافست[هة]?|من غير افست|بدون افست|قبل الافست)/;
-  if (POINTW.test(nq) && AXW.test(nq) && (!isOffW || MAINW.test(nq)) && !/[A-Z]\s*(?:مع|-)\s*\d/.test(nq) && !/(?:^|\s)(?:اخفي|شيل|اظهر|اقفل|فلتر|خلي|سيب)\s/.test(nq)) {
+  if (POINTW.test(nq) && AXW.test(nq) && (!isOffW || MAINW.test(nq)) && !/(?:^|\s)[A-Z](?:\s|$)|[A-Z]\s*(?:مع|-)\s*\d/.test(nq) && !/(?:^|\s)(?:اخفي|شيل|اظهر|اقفل|فلتر|خلي|سيب)\s/.test(nq)) {
     const RR = pickGrid([], zm.zone); if (RR.err) { axesErr(RR); return true; }
     const zid = zm.zone || villaName(RR.g, RR.a.x, RR.a.y), list = gridIsects(RR, zid);
     if (!list.length) { toast('مفيش تقاطعات في المبنى ده'); return true; }
@@ -4318,9 +4352,18 @@ init();
 // ===== شريط المساعد الثابت =====
 (function () {
   const bar = $('#qask'), inp = $('#qaIn'); if (!bar) return; histRender();
-  const go = () => { const q = inp.value.trim(); if (!q) return; if (!S.D) return toast('افتح لوحة الأول'); S.set.lastAsk = q; saveSet(); inp.blur(); runAsk(q); };
+  const go = () => { try { if (vTimer) { clearTimeout(vTimer); vTimer = null; } } catch (_) { } const q = inp.value.trim(); if (!q) return; if (!S.D) return toast('افتح لوحة الأول'); S.set.lastAsk = q; saveSet(); inp.blur(); runAsk(q); };
   $('#qaGo').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
-  $('#qaMic').onclick = async () => { if (!S.D) return toast('افتح لوحة الأول'); const t = await voiceAsk($('#qaMic')); if (t) { inp.value = t; go(); } };
+  // الصوت: لو الكلام اتقطع، دوس 🎤 تاني خلال ثانيتين ونص يكمّل على نفس الجملة (من غير ما يتبعت)
+  let vTimer = null;
+  $('#qaMic').onclick = async () => {
+    if (!S.D) return toast('افتح لوحة الأول');
+    const cont = vTimer != null; if (vTimer) { clearTimeout(vTimer); vTimer = null; }
+    const t = await voiceAsk($('#qaMic')); if (!t) { if (cont && inp.value.trim()) go(); return; }
+    inp.value = cont && inp.value.trim() ? inp.value.trim() + ' ' + t : t;
+    toast('🎤 اتسمع — دوس المايك تاني لو عايز تكمل الجملة', 2600);
+    vTimer = setTimeout(() => { vTimer = null; go(); }, 2800);
+  };
   const sync = () => { bar.hidden = !(S.D && !$('#home').hidden === false) ; };
   setInterval(() => { const on = !!S.D && $('#home').hidden; if (bar.hidden === on) { bar.hidden = !on; resize(); } }, 600);
 })();
