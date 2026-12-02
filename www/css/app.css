@@ -199,3 +199,10 @@ html.light #favs .fv{background:rgba(255,255,255,.95)}
 #ghost[hidden]{display:none}
 #ghost span{white-space:nowrap;line-height:1.7}#ghost b{font-weight:400;margin-inline-end:8px}
 .cat{-webkit-touch-callout:none;user-select:none}
+
+#qask{flex-wrap:wrap}
+#qHist{flex:0 0 100%;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+#qHist[hidden]{display:none}
+#qHist .hc{flex:none;border:1px solid var(--line);background:var(--bg);color:var(--mut);border-radius:14px;padding:4px 10px;font-size:12px}
+#nvVoice{flex:none}
+#result{z-index:8}

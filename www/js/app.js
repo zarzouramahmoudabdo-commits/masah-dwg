@@ -1503,6 +1503,7 @@ document.addEventListener('click', async e => {
   else if (a === 'crsconv') crsConvert();
   else if (a === 'gpsnav') navMenu();
   else if (a === 'vq') vqOpen();
+  else if (a === 'asb') asbReport();
   else if (a === 'ask') askAxes();
   else if (a === 'askv') { if (!S.D) return toast('افتح لوحة الأول'); voiceAsk().then(t => { if (t) askAxes(t); }); }
   else if (a === 'backup') backupAll();
@@ -1799,7 +1800,7 @@ const CATS = [
   { k: 'measure', ic: '📏', t: 'قياس', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
   { k: 'dim', ic: '↔️', t: 'البعد', items: [['tool', 'dim', '↗', 'محاذاة'], ['tool', 'dimlin', '↔', 'خطي'], ['tool', 'dimang', '∡', 'زاوي'], ['tool', 'dimrad', '◔', 'نصف القطر'], ['tool', 'dimdia', '⌀', 'القطر']] },
   { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'style', '🎨', 'شكل النقط']] },
-  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
+  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['act', 'asb', '📋', 'تقرير المنفذ'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
   { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'backup', '🛟', 'نسخة احتياطية'], ['act', 'help', '❓', 'الدليل']] }
 ];
 let openCat = null;
@@ -2784,12 +2785,12 @@ function navOpen() {
     el.innerHTML = `<div class="nv-top"><div class="nv-t" id="nvT"></div><button id="nvX" title="إغلاق">✕</button></div>
       <div class="nv-mid"><div class="nv-arr" id="nvArr"><svg viewBox="0 0 100 100"><path d="M50 6 L80 86 L50 70 L20 86 Z"/></svg></div>
       <div class="nv-info"><div class="nv-d" id="nvD">—</div><div class="nv-dir" id="nvDir"></div><div class="nv-acc" id="nvAcc"></div></div></div>
-      <div class="nv-btns"><button id="nvFit">🗺️ أنا والهدف</button><button id="nvRec">⏺ سجّل هنا</button><button id="nvNext">التالية ⏭</button></div>`;
+      <div class="nv-btns"><button id="nvFit">🗺️ أنا والهدف</button><button id="nvRec">⏺ سجّل هنا</button><button id="nvNext">التالية ⏭</button><button id="nvVoice" title="توجيه صوتي">🔇</button></div>`;
     $('#stage').appendChild(el);
     el.querySelector('#nvX').onclick = navClose;
     el.querySelector('#nvFit').onclick = () => { NAV.userPan = 0; navFit(true); };
     el.querySelector('#nvRec').onclick = () => gpsRecord();
-    el.querySelector('#nvNext').onclick = navNext;
+    el.querySelector('#nvNext').onclick = navNext; el.querySelector('#nvVoice').onclick = voiceToggle; syncVoiceBtn();
   }
   el.hidden = false; NAV.arrived = false; NAV.userPan = 0; navUpdate(); navFit(true);
 }
@@ -3007,6 +3008,7 @@ const sideName = (e, a, s, g) => { // وصف ناحية الإزاحة: ناحي
 const AR = '\\u0621-\\u064A';
 const WB = w => new RegExp(`(?<![${AR}A-Za-z])(?:${w})(?![${AR}A-Za-z])`, 'g');
 const NUMW = [['حداشر|احداشر', 11], ['اتناشر|اطناشر', 12], ['تلتاشر|تلطاشر', 13], ['اربعتاشر|اربعطاشر', 14], ['خمستاشر|خمسطاشر', 15], ['ستاشر|سطاشر', 16], ['سبعتاشر|سبعطاشر', 17], ['تمنتاشر|تمنطاشر', 18], ['تسعتاشر|تسعطاشر', 19], ['عشرين', 20],
+  ['عشرين|عشرون', 20], ['تلاتين|ثلاثين', 30], ['اربعين|اربعون', 40], ['خمسين|خمسون', 50], ['ستين|ستون', 60], ['سبعين|سبعون', 70], ['تمانين|ثمانين', 80], ['تسعين|تسعون', 90], ['ميه|مايه|ماية|مائه|مئه', 100],
   ['واحد|واحده|وحده', 1], ['اتنين|اثنين|اتنان|اثنان', 2], ['تلاته|ثلاثه|تلات|ثلاث', 3], ['اربعه|اربع', 4], ['خمسه|خمس', 5], ['سته', 6], ['سبعه|سبع', 7], ['تمانيه|ثمانيه|تمن|تمان', 8], ['تسعه|تسع', 9], ['عشره|عشر', 10]];
 const LETW = [['ايه|اية|اي|ايي|اا|ايا|ei|ay', 'A'], ['ئي|اييي|ee|ايه ?دبل', 'E'], ['بي|بى', 'B'], ['سي|سى', 'C'], ['دي', 'D'], ['اف', 'F'], ['جي', 'G'], ['اتش|اتشن', 'H'], ['ار', 'R'], ['تي', 'T'], ['واي', 'Y'], ['كيه|كاي', 'K'], ['جيه|جاي', 'J'], ['زد|زي', 'Z'], ['بيه', 'P'], ['اس', 'S'], ['دبليو', 'W'], ['كيو', 'Q']];
 function normCmd(txt) {
@@ -3119,6 +3121,7 @@ async function voiceAsk(btn) {
   } finally { if (btn) { btn.textContent = o; btn.disabled = false; } }
 }
 function runAsk(q) {
+  try { histPush(q); } catch (_) { }
   const nq = normCmd(q);
   if (!/(?<![\u0621-\u064A])(?:الا|ماعدا|غير)(?![\u0621-\u064A])/.test(nq) && (/(?:رجع|ارجع|رجعلي|اظهر|ظهر|ظهرلي|الغي|لغي)\s*(?:ال)?(?:فلتر|فلتره|اللوحه|كل الطبقات|الطبقات|كل حاجه|كله)/.test(nq) || /(?:شيل|الغي|لغي|امسح)\s*(?:ال)?(?:فلتر|فلتره)/.test(nq))) { layOn(); hideResult(); return; }
   if (askSearch(q)) return;
@@ -3652,6 +3655,7 @@ function askSearch(q) {
 }
 function askExtras(q) {
   const nq = normCmd(q);
+  if (askExtras2(q)) return true;
   // متابعة على آخر أوفست: «خليها 40 سم» / «اقلبها» / «بره»
   if (S.lastOff && S.lastOff.singles.length && !/(?:مع|فيلا|في\s*\d)/.test(nq) && /(?:^|\s)(?:خليها|خليه|خلي|بقيها|بقي|اجعلها|غيرها|غير)\s|(?:^|\s)(?:اقلبها|اعكسها|اعكس|اقلب|الناحيه التانيه|الناحيه الثانيه|العكس)(?![ء-ي])|^\s*(?:لجوه|لبره|جوه|بره|لداخل|للخارج)\s*$/.test(nq)) {
     const c = parseCmd(q), D0 = c.toks.find(t => t.t === 'D'), R0 = c.toks.find(t => t.t === 'R' && (t.v === 'in' || t.v === 'out'));
@@ -3758,7 +3762,7 @@ async function saveProject(thumb) {
   clearTimeout(projT);
   const m = pjMeta(S.pid); if (!m) return;
   const hidden = S.D ? S.D.layers.filter(l => !l.visible).map(l => l.name) : [];
-  await ST.put('proj:' + S.pid, { points: S.points, objs: S.objs, gone: S.gone || [], view: { ...S.view }, hidden, crs: S.crs || null, show: { ...S.show }, filt: S.filt || null });
+  await ST.put('proj:' + S.pid, { asb: S.asb || [], points: S.points, objs: S.objs, gone: S.gone || [], view: { ...S.view }, hidden, crs: S.crs || null, show: { ...S.show }, filt: S.filt || null });
   m.pts = S.points.length; m.objs = S.objs.length; m.dname = S.dname || m.dname;
   if (thumb) { const t = makeThumb(); if (t) m.thumb = t; }
   await savePJ();
@@ -3773,7 +3777,7 @@ function makeThumb() {
 }
 function resetState() {
   if (S.gps) gpsStop(true);
-  S.D = null; S.filt = null; S.dname = ''; S.points = []; S.objs = []; S.gone = []; S.undo = []; S.redo = []; S.crs = null; S.checkPts = null;
+  S.D = null; S.asb = []; S.filt = null; S.dname = ''; S.points = []; S.objs = []; S.gone = []; S.undo = []; S.redo = []; S.crs = null; S.checkPts = null;
   S.show = { drawing: true, pts: true, dots: true, lines: true, dims: true, areas: true, txt: true, dtext: true };
   reindex(); hideResult(); setTool('select'); $('#fileName').textContent = '';
 }
@@ -3783,7 +3787,7 @@ async function openProject(id) {
   closeSheet(); hideHome(); resetState(); resize();
   S.pid = id; m.opened = Date.now(); savePJ();
   const pr = (await ST.get('proj:' + id)) || {};
-  S.points = pr.points || []; S.objs = pr.objs || []; S.gone = pr.gone || []; S.crs = pr.crs || null; if (pr.show) Object.assign(S.show, pr.show); reindex();
+  S.asb = pr.asb || []; S.points = pr.points || []; S.objs = pr.objs || []; S.gone = pr.gone || []; S.crs = pr.crs || null; if (pr.show) Object.assign(S.show, pr.show); reindex();
   $('#fileName').textContent = m.name;
   let okD = !m.dname;
   if (m.dname) {
@@ -4138,6 +4142,7 @@ async function gpsRecord() {
     { type: 'row', items: [{ k: 'e', label: 'E', value: p.e.toFixed(3), type: 'num' }, { k: 'n', label: 'N', value: p.n.toFixed(3), type: 'num' }] }], 'إضافة');
   if (!v) return;
   snapshot(); const q = addPoint({ id: v.id || nextId(), e: parseFloat(v.e), n: parseFloat(v.n), z: 0, code: v.code, src: 'gps' });
+  { const T = g.target; if (T && !T.line) { (S.asb = S.asb || []).push({ id: String(T.id || q.id), tx: T.x, ty: T.y, e: q.e, n: q.n, t: Date.now(), acc: best }); saveProjectSoon(); const dd = Math.hypot(q.e - T.x, q.n - T.y); toast(`الفرق عن التصميم ${fmt(dd * 100)} سم`, 3500); speak(dd <= (S.set.tol || 0.05) ? 'تمام، في التولرانس' : `الفرق ${Math.round(dd * 100)} سنتي`); } }
   const mm = /^(.*?)(\d+)$/.exec(q.id); if (mm) { S.set.prefix = mm[1]; S.set.nextId = +mm[2] + 1; saveSet(); }
   changed(); toast('تمت إضافة النقطة ' + q.id);
 }
@@ -4214,7 +4219,7 @@ init();
 
 // ===== شريط المساعد الثابت =====
 (function () {
-  const bar = $('#qask'), inp = $('#qaIn'); if (!bar) return;
+  const bar = $('#qask'), inp = $('#qaIn'); if (!bar) return; histRender();
   const go = () => { const q = inp.value.trim(); if (!q) return; if (!S.D) return toast('افتح لوحة الأول'); S.set.lastAsk = q; saveSet(); inp.blur(); runAsk(q); };
   $('#qaGo').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
   $('#qaMic').onclick = async () => { if (!S.D) return toast('افتح لوحة الأول'); const t = await voiceAsk($('#qaMic')); if (t) { inp.value = t; go(); } };
@@ -4265,3 +4270,120 @@ init();
   $('#cats').addEventListener('click', e => { if (shown) { e.stopPropagation(); e.preventDefault(); shown = false; } }, true);
   $('#cats').addEventListener('contextmenu', e => e.preventDefault());
 })();
+
+// ================= صوت التوقيع + تقرير المنفذ + أعمدة + فلل متعددة + سجل الأوامر =================
+function speak(t) {
+  if (!S.set.voice) return;
+  try { const u = new SpeechSynthesisUtterance(t); u.lang = 'ar-EG'; u.rate = 1.0; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (_) { }
+}
+// جملة التوجيه حسب اتجاه الموبايل: قدام/ورا/يمين/شمال
+function voiceGuide() {
+  const g = S.gps, t = g && g.target; if (!S.set.voice || !t || t.line || !g.pos) return;
+  const now = Date.now(); if (now - (NAV.spokeT || 0) < 3200) return;
+  const dE = t.x - g.pos.e, dN = t.y - g.pos.n, d = Math.hypot(dE, dN), hd = NAV.head;
+  const tol = S.set.tol || 0.05;
+  let msg;
+  if (d <= tol) msg = 'وصلت. قول سجل';
+  else {
+    const brg = Math.atan2(dE, dN), rel = hd != null ? brg - hd * Math.PI / 180 : brg;
+    const f = d * Math.cos(rel), r = d * Math.sin(rel);
+    const q = v => Math.abs(v) >= 1 ? `${Math.abs(v).toFixed(1)} متر` : `${Math.round(Math.abs(v) * 100)} سنتي`;
+    const parts = [];
+    if (hd != null || true) { if (Math.abs(f) >= 0.02) parts.push(`${f > 0 ? (hd != null ? 'قدام' : 'شمال') : (hd != null ? 'ورا' : 'جنوب')} ${q(f)}`); if (Math.abs(r) >= 0.02) parts.push(`${r > 0 ? (hd != null ? 'يمين' : 'شرق') : (hd != null ? 'شمال' : 'غرب')} ${q(r)}`); }
+    msg = d > 20 ? `فاضل ${Math.round(d)} متر` : parts.join('، ');
+  }
+  if (msg === NAV.lastMsg && now - (NAV.spokeT || 0) < 9000) return;
+  NAV.lastMsg = msg; NAV.spokeT = now; speak(msg);
+}
+{ const o = navUpdate; navUpdate = function () { o(); try { voiceGuide(); } catch (_) { } }; }
+async function voiceToggle() { S.set.voice = !S.set.voice; saveSet(); toast(S.set.voice ? '🔊 التوجيه الصوتي شغال' : '🔇 التوجيه الصوتي اتقفل'); if (S.set.voice) { speak('التوجيه الصوتي شغال'); } syncVoiceBtn(); }
+function syncVoiceBtn() { const b = $('#nvVoice'); if (b) b.textContent = S.set.voice ? '🔊' : '🔇'; }
+// ---------- تقرير المنفذ مقابل التصميم ----------
+function asbRows() {
+  const tol = S.set.tol || 0.05;
+  return (S.asb || []).map(a => { const dE = a.e - a.tx, dN = a.n - a.ty, d = Math.hypot(dE, dN); return { ...a, dE, dN, d, ok: d <= tol }; });
+}
+function asbCanvas(R, tol) {
+  const W0 = 1000, rh = 34, H0 = 150 + rh * (R.length + 2), c = document.createElement('canvas'); c.width = W0; c.height = H0; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W0, H0); x.fillStyle = '#000'; x.direction = 'rtl'; x.textAlign = 'right';
+  x.font = 'bold 30px sans-serif'; x.fillText('تقرير المنفذ مقابل التصميم', W0 - 30, 50);
+  x.font = '20px sans-serif'; x.fillText(`${baseName()} — ${new Date().toLocaleDateString('ar-EG')} — التولرانس ${tol * 100} سم — ${R.filter(r => r.ok).length} من ${R.length} في التولرانس`, W0 - 30, 88);
+  const cols = [['النقطة', 970], ['ΔE (سم)', 770], ['ΔN (سم)', 620], ['الفرق (سم)', 470], ['الدقة±م', 320], ['الحالة', 170]]; let y = 140;
+  x.font = 'bold 20px sans-serif'; x.fillStyle = '#e8eef2'; x.fillRect(20, y - 26, W0 - 40, rh); x.fillStyle = '#000'; for (const [t, cx] of cols) x.fillText(t, cx, y); y += rh;
+  x.font = '19px sans-serif';
+  for (const r of R) { if (!r.ok) { x.fillStyle = '#fde8e8'; x.fillRect(20, y - 26, W0 - 40, rh); } x.fillStyle = r.ok ? '#0a6b3a' : '#b00020';
+    const v = [String(r.id).replace(/@.*/, ''), (r.dE * 100).toFixed(1), (r.dN * 100).toFixed(1), (r.d * 100).toFixed(1), r.acc != null ? Number(r.acc).toFixed(1) : '—', r.ok ? '✓ مقبول' : '✗ خارج'];
+    cols.forEach(([, cx], i) => { x.fillStyle = i === 5 ? (r.ok ? '#0a6b3a' : '#b00020') : '#000'; x.fillText(v[i], cx, y); }); y += rh; }
+  return c;
+}
+async function asbReport() {
+  const R = asbRows(); const tol = S.set.tol || 0.05;
+  if (!R.length) return sheet('📋 تقرير المنفذ', '<p>لسه مفيش نقط متسجلة. وقّع نقطة بالـ GPS واضغط «⏺ سجّل هنا» وهتتحفظ مقارنة بالتصميم لوحدها.</p><p class="muted">ملحوظة: دقة الموبايل متر تقريباً — للسنتي محتاج جهاز GNSS/RTK خارجي.</p>');
+  const bad = R.filter(r => !r.ok), mx = Math.max(...R.map(r => r.d));
+  const s = sheet('📋 تقرير المنفذ مقابل التصميم', `<div class="muted">التولرانس: <input id="asTol" type="number" step="0.5" value="${tol * 100}" style="width:70px"> سم</div>
+   <div class="res"><div><span>عدد النقط</span><b>${R.length}</b></div><div><span>في التولرانس</span><b>${R.length - bad.length}</b></div><div><span>خارج التولرانس</span><b style="color:${bad.length ? '#ff6b6b' : 'inherit'}">${bad.length}</b></div><div><span>أكبر فرق</span><b>${(mx * 100).toFixed(1)} سم</b></div></div>
+   <div style="max-height:34vh;overflow:auto;font-size:13px">${R.map(r => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--line);color:${r.ok ? 'inherit' : '#ff6b6b'}"><span dir="ltr">${U.esc(String(r.id).replace(/@.*/, ''))}</span><span dir="ltr">ΔE ${(r.dE * 100).toFixed(1)} ΔN ${(r.dN * 100).toFixed(1)} = ${(r.d * 100).toFixed(1)}</span></div>`).join('')}</div>
+   <div class="menu" style="margin-top:10px"><button id="asPdf">📄 <span>PDF</span></button><button id="asCsv">📊 <span>CSV</span></button><button id="asClr">🗑️ <span>مسح السجل</span></button></div>`);
+  s.querySelector('#asTol').onchange = e => { const v = parseFloat(e.target.value); if (v > 0) { S.set.tol = v / 100; saveSet(); asbReport(); } };
+  s.querySelector('#asCsv').onclick = () => exportData(baseName() + '_asbuilt.csv', '﻿ID,Design E,Design N,Built E,Built N,dE,dN,Dist,Status\n' + R.map(r => [String(r.id).replace(/@.*/, ''), r.tx.toFixed(3), r.ty.toFixed(3), r.e.toFixed(3), r.n.toFixed(3), r.dE.toFixed(3), r.dN.toFixed(3), r.d.toFixed(3), r.ok ? 'OK' : 'OUT'].join(',')).join('\n'), 'text/csv');
+  s.querySelector('#asPdf').onclick = () => { const cv = asbCanvas(R, tol), bytes = U.bytesFromB64(cv.toDataURL('image/jpeg', 0.92).split(',')[1]); exportData(baseName() + '_asbuilt.pdf', jpegPDF(bytes, cv.width, cv.height), 'application/pdf'); };
+  s.querySelector('#asClr').onclick = async () => { if (!confirm('مسح كل سجل المنفذ؟')) return; S.asb = []; saveProjectSoon(); closeSheet(); toast('اتمسح'); };
+}
+// ---------- أعمدة ----------
+function colsAt(x, y) {
+  const D = S.D, out = [];
+  for (const P of D.polys) {
+    if (!P.closed || !P.bb || P.gone) continue; const w = P.bb[2] - P.bb[0], h = P.bb[3] - P.bb[1];
+    if (w < 0.15 || h < 0.15 || w > 2.5 || h > 2.5 || P.p.length / 2 > 40) continue;
+    const cx = (P.bb[0] + P.bb[2]) / 2, cy = (P.bb[1] + P.bb[3]) / 2; if (Math.hypot(cx - x, cy - y) > Math.max(0.9, Math.max(w, h))) continue;
+    out.push({ P, cx, cy, w, h });
+  }
+  return out;
+}
+function colCorners(c, tag) {
+  const a = c.P.p, n = a.length / 2 - (a.length >= 4 && Math.abs(a[0] - a[a.length - 2]) < 1e-9 && Math.abs(a[1] - a[a.length - 1]) < 1e-9 ? 1 : 0), pts = [];
+  for (let i = 0; i < n; i++) pts.push({ x: a[2 * i], y: a[2 * i + 1], id: `${tag}-${i + 1}` });
+  return pts;
+}
+function columnsAsk(q, zone, mem, all) {
+  const nq = normCmd(q); const RR = pickGrid([], zone); if (RR.err) return axesErr(RR);
+  const I = gridIsects(RR, zone || villaName(RR.g, RR.a.x, RR.a.y));
+  let sel = I;
+  if (!all) { const pc = parseCmd(q).pts[0]; if (pc && pc.length >= 2) { const k = `${pc[0].lbl}/${pc[1].lbl}`, k2 = `${pc[1].lbl}/${pc[0].lbl}`; sel = I.filter(i => i.id.startsWith(k + '@') || i.id.startsWith(k2 + '@')); } }
+  if (!sel.length) return toast('مش لاقي التقاطع ده');
+  const list = []; let n = 0;
+  for (const i of sel) { const cs = colsAt(i.x, i.y).slice(0, 1); for (const c of cs) { n++; for (const pt of colCorners(c, `${i.la}${i.lb}`)) list.push(pt); } }
+  if (!list.length) return toast('مفيش أعمدة مرسومة عند التقاطعات دي في اللوحة (العمود لازم يكون شكل مقفول صغير)', 5000);
+  showPtsTable(`🏛️ أركان الأعمدة (${n})${zTxt(zone, mem)}`, list, [['عدد الأعمدة', String(n)]], { code: 'COL', src: 'أعمدة', file: 'columns' + (zone ? '_' + zone : '') });
+}
+// ---------- أكتر من فيلا ----------
+function multiVillas(z1, z2, sdr) {
+  const lo = Math.min(+z1, +z2), hi = Math.max(+z1, +z2); if (hi - lo > 60) return toast('المدى كبير — أقصى 60 فيلا');
+  const list = [], miss = [];
+  for (let z = lo; z <= hi; z++) { const zs = String(z), RR = pickGrid([], zs); if (RR.err) { miss.push(zs); continue; } for (const p of gridIsects(RR, zs)) list.push(p); }
+  if (!list.length) return toast('مفيش فلل في المدى ده');
+  showPtsTable(`🧾 جدول توقيع ${lo} ← ${hi}`, list, miss.length ? [['مش لاقي', miss.join(' ')]] : [], { code: 'AXIS', src: 'تقاطعات محاور', file: `stake_${lo}-${hi}`, sdr: !!sdr });
+}
+function askExtras2(q) {
+  const nq = normCmd(q);
+  const mv = nq.match(/(?:فلل|فيلات|فيلل|فلات)\s*(?:من)?\s*(\d{2,5})\s*(?:الي|لحد|ل|لغايه|-|to)\s*(\d{2,5})/);
+  if (mv && /جدول|توقيع|وقع|تقاطع|كشف|sdr/i.test(nq)) { multiVillas(mv[1], mv[2], WANT_SDR.test(nq)); return true; }
+  if (/(?:^|\s)(?:عمود|اعمده|الاعمده|اعمدة|عواميد|كولمن|column)/i.test(nq)) {
+    const z = zoneMem(parseCmd(q).zone), all = /جدول|كل|جميع|الاعمده|اعمده|عواميد/.test(nq) && !(parseCmd(q).pts[0] || []).length;
+    columnsAsk(q, z.zone, z.mem, all); return true;
+  }
+  if (/(?:تقرير|كشف)\s*(?:ال)?(?:منفذ|تنفيذ|as.?built)|(?:المنفذ|الفرق)\s*(?:عن|مقابل)?\s*(?:ال)?تصميم/i.test(nq)) { asbReport(); return true; }
+  if (/(?:شغل|فتح|فعل|افتح)\s*(?:ال)?صوت|(?:ال)?توجيه\s*(?:ال)?صوتي|اتكلم معايا/.test(nq)) { if (!S.set.voice) voiceToggle(); return true; }
+  if (/(?:اقفل|وقف|اكتم|بطل)\s*(?:ال)?صوت/.test(nq)) { if (S.set.voice) voiceToggle(); return true; }
+  const tm = nq.match(/(?:ال)?(?:تولرانس|سماحيه)\s*(?:خليه|خليها|=|ب)?\s*(\d+(?:\.\d+)?)\s*(سم|مم|متر|م)?/);
+  if (tm) { const v = parseFloat(tm[1]), m = tm[2] === 'مم' ? v / 1000 : (tm[2] === 'متر' || tm[2] === 'م' ? v : v / 100); S.set.tol = m; saveSet(); toast(`التولرانس بقى ${fmt(m * 100)} سم`); return true; }
+  return false;
+}
+// ---------- سجل الأوامر ----------
+function histRender() {
+  const h = $('#qHist'); if (!h) return; const L = (S.set.hist || []).slice(0, 8);
+  h.innerHTML = L.map((t, i) => `<button class="hc" data-i="${i}">${U.esc(t.length > 26 ? t.slice(0, 26) + '…' : t)}</button>`).join('');
+  h.hidden = !L.length;
+  h.querySelectorAll('.hc').forEach(b => { b.onclick = () => { $('#qaIn').value = L[+b.dataset.i]; $('#qaIn').focus(); }; });
+}
+function histPush(q) { q = q.trim(); if (!q) return; const L = (S.set.hist || []).filter(x => x !== q); L.unshift(q); S.set.hist = L.slice(0, 20); saveSet(); histRender(); }
