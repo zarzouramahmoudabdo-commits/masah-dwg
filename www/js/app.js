@@ -3129,7 +3129,7 @@ async function voiceAsk(btn) {
     // كل بدائل السماع: نصلّح الأخطاء الشائعة (اكساد→اكسات…) ونختار الأوضح فهماً
     const KW = /افست|مزاح|نقط|نقاط|فلتر|محاور|محور|اكسات|اكس|فيلا|احداثي|مقاس|ابعاد|جدول|مسافه|زاويه|مساحه|وقع|هات|طلع|خلي|سيب|شيل|اظهر|اخفي|تقاطع|ركز|وديني|دور|احفظ|تراجع|sdr|سدر/;
     const sc = t => { const nt = normCmd(t); let c = { pts: [], singles: [], zone: null }; try { c = parseCmd(t); } catch (_) { } return c.pts.length * 3 + c.singles.length + (c.zone ? 1 : 0) + (nt.match(new RegExp(KW.source, 'g')) || []).length * 2; };
-    return m.slice().sort((a, b) => sc(b) - sc(a))[0].replace(/(?<![ء-ي])(ال)?اكساد(?![ء-ي])/g, '$1اكسات').replace(/(?<![ء-ي])(ال)?اكسز(?![ء-ي])/g, '$1اكسات');
+    return m.slice().sort((a, b) => sc(b) - sc(a))[0].replace(/(?<![ء-ي])(ال)?اكساد(?![ء-ي])/g, '$1اكسات').replace(/(?<![ء-ي])(ال)?اكسز(?![ء-ي])/g, '$1اكسات').replace(/(?<![ء-ي])(?:اكست|اوفست|افسط|اوفسط|اوفس|افس|اكسب)(?![ء-ي])/g, 'افست');
   } catch (e) {
     toast(/not-allowed|permission/i.test(e.message) ? 'محتاج إذن المايك' : 'الصوت مش شغال هنا — حدّث الـ APK، أو استخدم مايك الكيبورد 🎤', 5000); return null;
   } finally { if (btn) { btn.textContent = o; btn.disabled = false; } }
@@ -3190,6 +3190,7 @@ const say = (msg, ...r) => { toast(msg, ...r); try { speak(String(msg).replace(/
 const ACTW = /افست|اوفست|مزاح|ازاح|زحزح|نقط|نقاط|مقاس|ابعاد|حط|ضيف|حرك|انقل|ارسم|وصل|غير|خلي|امسح|فلتر|قسم|دور|اعكس|امتداد|منسوب|اقفل|افتح|هات|وقع/;
 function noteQ(q) {
   const nq = normCmd(q);
+  if (!/غلط|فهمت|مش ده|مفهمتش/.test(nq)) S.lastAny = q;
   if (/^\s*(?:كرر|اعد|قالب|احفظ|شغل قالب|ايه|ملخص|قوالب|تراجع|اعاده|غير|بدل|عدل|خلي|سمي|قارن|فيه|امسح|اخفي|اظهر|شيل|اقلب|اعكس|فلتر|الغي)/.test(nq) || !ACTW.test(nq)) return;
   S.lastExecQ = q; if (/افست|اوفست|مزاح|ازاح/.test(nq) && !/متافست|مافست/.test(nq)) S.lastOffQ = q;
   const L = S.set.log || []; L.push({ t: Date.now(), q: q.slice(0, 120) }); S.set.log = L.slice(-200); try { saveSet(); } catch (_) { }
@@ -3504,7 +3505,56 @@ function askReg(q) {
   if (m) { const T = { 'خط': 'line', 'بعد': 'dim', 'مقاس': 'dim', 'دايره': 'circle', 'نص': 'text', 'كتابه': 'text' }[m[1]], L = S.objs.filter(o => o.ex && (!T || o.t === T)); if (!L.length) { say2('مفيش حاجة مرسومة أمسحها'); return true; } snapshot(); const o = L[L.length - 1]; S.objs = S.objs.filter(x => x !== o); changed(); redraw(); say2(`اتمسح آخر ${m[1]}`); return true; }
   return false;
 }
+// ===== دليل الأوامر التفاعلي + الاختصارات المخصصة + «الأمر ده غلط» =====
+const HELP = [
+  ['📏 الأوفست والنقط', [['افست كل الاكسات متر لداخل فيلا 303', 1], ['افست كل الاكسات 30 سم لبره وطلع نقط', 1], ['طلع نقط للاكسات المتأفسته', 0], ['طلع نقط لكل محاور الفيلا', 1], ['غير مقاس الاوفست لـ 50 سم', 0], ['بدل اتجاه الاوفست', 0], ['اخفي الاوفست', 0], ['اظهر الاوفست', 0], ['امسح الاوفست', 0]]],
+  ['📐 الأبعاد والمقاسات', [['اعمل مقاس لكل الاكسات في 303', 1], ['مقاسات المحاور المتأفستة', 0], ['ابعاد الفيلا 303', 1], ['اخفي الابعاد', 0], ['اظهر الابعاد', 0], ['امسح الابعاد', 0], ['طول المحور A في 303', 1], ['المسافة بين A مع 1 و C مع 3 في 303', 1]]],
+  ['📍 النقط', [['هات احداثي A مع 1 في 303', 1], ['حط نقطة 3 متر شمال نقطة 101', 1], ['حرك نقطة 101 2 م غرب', 1], ['غير اسم نقطة 101 ل B2', 1], ['خلي منسوب نقطة 101 = 5.2', 1], ['شيل النقطة', 0], ['شيل النقط', 0], ['امسح النقط من 101 الى 110', 1], ['اقفل النقط', 0], ['افتح النقط', 0]]],
+  ['🔢 تحكم في أرقام النقط', [['شيل رقم النقطة', 0], ['اظهر رقم النقطة', 0], ['اخفي منسوب النقط', 0], ['سمي النقط ببادئة P', 0], ['رقم النقط من 500', 1], ['كبر الارقام', 0], ['صغر الارقام', 0]]],
+  ['🧮 حسابات', [['اتجاه الخط بين نقطة 101 و 105', 1], ['فرق المنسوب بين 101 و 105', 1], ['ميل بين 101 و 105', 1], ['مساحة النقط 101 102 103 104', 1], ['نقطة على بعد 5 متر بزاوية 45 من نقطة 101', 1], ['قسم المسافة بين نقطة 101 و 105 لـ 4 اجزاء', 1], ['هل الفيلا مربعة؟', 0], ['فيه نقط متكررة؟', 0]]],
+  ['🏘 فلل متعددة', [['افست كل الفلل متر لداخل', 0], ['مقاسات كل الفلل', 0], ['جدول نقط كل الفلل', 0], ['كرر آخر أمر على 304 و305', 1], ['كام فيلا في اللوحة', 0]]],
+  ['👁 العرض والفلتر', [['فلتر فيلا 303 وخلي الاكسات واسم المحاور ورقم الفيلا بس', 1], ['الغي الفلتر', 0], ['اخفي اسماء المحاور', 0], ['اظهر اسماء المحاور', 0], ['وريني فيلا 303', 1], ['اظبط الشاشة على الرسمة كلها', 0], ['خلي الشاشة نهاري', 0]]],
+  ['🎨 الرسم', [['ارسم خط من نقطة 101 لنقطة 103', 1], ['ارسم مستطيل من نقطة 101 لنقطة 103', 1], ['ارسم دايرة نصف قطرها 2 م حول نقطة 101', 1], ['اكتب نص عمود 1 عند نقطة 103', 1], ['امسح اخر خط', 0], ['امسح الرسم', 0]]],
+  ['💾 التصدير والتقارير', [['صدر النقط csv', 0], ['صدر النقط sdr', 0], ['صدر النقط dxf', 0], ['ملف SDR لفيلا 303', 1], ['ايه اللي اتعمل النهارده', 0]]],
+  ['↩ تراجع واختصارات', [['تراجع', 0], ['تراجع 3 مرات', 0], ['احفظ قالب فيلا: افست كل الاكسات متر لداخل وطلع نقط', 1], ['شغل قالب فيلا على 303', 1], ['عرف جهز الفيلا = افست كل الاكسات متر لداخل ثم طلع نقط ثم اعمل مقاس للاكسات المتأفسته', 1], ['اختصاراتي', 0]]]
+];
+function helpShow(cat) {
+  const r = $('#result'), esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const pick = (txt, edit) => { hideResult(); const inp = $('#qaIn'); if (inp) { inp.value = txt; if (edit) { inp.focus(); toast('عدّل الرقم (لو لازم) وادوس ابعت'); } else runAsk(txt); } };
+  if (cat == null) {
+    showResult('📖 الأوامر اللي أقدر أنفذها', HELP.map(([t, a], i) => [`<a class="hl" data-cat="${i}" style="color:var(--acc,#7fd1ff);cursor:pointer">${t}</a>`, `${a.length}`]), [{ t: 'تمام', pri: true, fn: hideResult }]);
+    r.querySelectorAll('[data-cat]').forEach(a => a.onclick = () => helpShow(+a.dataset.cat)); return;
+  }
+  const [t, items] = HELP[cat];
+  showResult(t, items.map(([x, e], i) => [`<a class="hl" data-ex="${i}" style="color:var(--acc,#7fd1ff);cursor:pointer">${esc(x)}</a>`, e ? '✎' : '▶']), [{ t: '← كل الأقسام', fn: () => helpShow() }, { t: 'تمام', pri: true, fn: hideResult }]);
+  r.querySelectorAll('[data-ex]').forEach(a => a.onclick = () => { const [x, e] = items[+a.dataset.ex]; pick(x, e); });
+}
+function askMacro(q) {
+  const nq = normCmd(q), qq = q.replace(/[ً-ْ]/g, '').replace(/[أإآ]/g, 'ا');
+  let m = qq.match(/^\s*(?:عرف|سجل|احفظ|اعمل|انشئ)\s*(?:ال)?(?:اختصار|ماكرو)\s+(.+?)\s*[:=]\s*(.+)$/);
+  if (m) { const steps = m[2].split(/\s*(?:ثم|بعدين|وبعدين|و\s*بعدين|بعد كده|وبعدها|بعدها|;|؛|\+)\s*/).map(x => x.trim()).filter(Boolean); if (!steps.length) { say('اكتب الخطوات بعد العلامة ='); return true; } S.set.mac = Object.assign({}, S.set.mac, { [m[1].trim()]: steps }); saveSet(); say(`اتحفظ الاختصار «${m[1].trim()}» (${steps.length} خطوات)`); return true; }
+  m = qq.match(/^\s*(?:امسح|احذف|شيل|الغي)\s*(?:ال)?اختصار\s+(.+)$/);
+  if (m) { const M = Object.assign({}, S.set.mac); const k = Object.keys(M).find(x => normCmd(x).trim() === normCmd(m[1]).trim()); if (!k) { say(`مفيش اختصار «${m[1]}»`); return true; } delete M[k]; S.set.mac = M; saveSet(); say(`اتمسح الاختصار «${k}»`); return true; }
+  if (/^\s*(?:اختصاراتي|الاختصارات|ايه الاختصارات|ماكروهاتي)\s*$/.test(nq)) { const M = S.set.mac || {}, ks = Object.keys(M); showResult('⚡ اختصاراتي', ks.length ? ks.map(k => [k, M[k].join('  ←  ')]) : [['مفيش اختصارات', 'مثال: عرف جهز الفيلا = افست كل الاكسات متر لداخل ثم طلع نقط ثم اعمل مقاس للاكسات المتأفسته']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+  // تشغيل اختصار
+  const M = S.set.mac; if (M) for (const k of Object.keys(M)) { const nk = normCmd(k).trim(); if (nk && nq.trim().startsWith(nk)) {
+    const rest = nq.trim().slice(nk.length), Z = zonesIn(rest), steps = M[k];
+    const run = z => { for (const st of steps) { try { runAsk(z ? `${stripZone(st)} في فيلا ${z}` : st); } catch (_) { } } };
+    if (Z.length) Z.forEach(run); else run(null); say(`اتنفذ «${k}»${Z.length ? ' على ' + Z.join('، ') : ''} (${steps.length} خطوات)`, 3500); return true; } }
+  // مساعدة
+  if (/^\s*(?:ايه|اي)?\s*(?:ال)?(?:اوامر|مساعده|help|تعليمات|دليل|قايمه الاوامر|الاوامر)\b/i.test(nq) || /اقدر\s*(?:اقول|اطلب|اكتب)\s*(?:ايه|اي)|اقول\s*ايه|ازاي\s*(?:استخدم|اشتغل)|(?:ايه|اي)\s*(?:اللي)?\s*(?:تقدر|بتقدر|ينفع)\s*تعمل/.test(nq)) {
+    const mc = nq.match(/(?:ال)?اوامر\s*(?:ال)?(افست|ابعاد|مقاسات|نقط|حسابات|فلل|عرض|فلتر|رسم|تصدير|تراجع)/); const MAP = { افست: 0, ابعاد: 1, مقاسات: 1, نقط: 2, حسابات: 4, فلل: 5, عرض: 6, فلتر: 6, رسم: 7, تصدير: 8, تراجع: 9 };
+    helpShow(mc ? MAP[mc[1]] : null); return true; }
+  // الأمر ده غلط
+  if (/(?:الامر|ده|دا|ده\s*كده)\s*غلط|مش\s*ده\s*(?:اللي)?\s*(?:طلبته|قلته|عاوزه)|فهمت\s*غلط|فهمني\s*غلط|مفهمتش\s*صح/.test(nq)) {
+    const L = S.lastAny; if (!L) { say('مفيش أمر سابق'); return true; } const miss = (S.set.miss || []).filter(x => x !== L); miss.push(L); S.set.miss = miss.slice(-30); saveSet();
+    navigator.clipboard?.writeText(L).catch(() => { }); say(`سجلت «${L.slice(0, 40)}» كأمر اتفهم غلط — اتنسخ، ابعته لمحمود`, 4000); return true; }
+  // مربعة؟
+  if (/(?:مربع[هة]?|متربع[هة]?|متعامد[هة]?|زوايا|قايم[هة]|مستقيم[هة]?|تربيع)/.test(nq) && /(?:فيلا|مبني|مبنى|محاور|اكسات|بيت)/.test(nq) && !/(?:امسح|اخفي|اظهر|شيل|افست)/.test(nq)) { const z = zoneMem(parseCmd(q).zone); gridSquare(z.zone, z.mem); return true; }
+  return false;
+}
 function askPre(q) {
+  if (askMacro(q)) return true;
   if (askBulk(q)) return true;
   if (askReg(q)) return true;
   { const nq0 = normCmd(q), mz = nq0.match(/^\s*(?:اظهر|اعرض|ركز|زووم|وديني|روح|ودينى)\s*(?:على|ل|لـ|ع)?\s*(?:ال)?(?:فيلا|مبني|مبنى)?\s*(\d{3,5})\s*$/); if (mz) { villaZoom(mz[1]); return true; } }
@@ -4068,6 +4118,7 @@ function gridSquare(zone, mem) {
   rows.push([`قطر ⁦${L0.lbl}-${N0.lbl} ← ${L1.lbl}-${N1.lbl}⁩`, fmt(d1) + ' م']);
   rows.push([`قطر ⁦${L0.lbl}-${N1.lbl} ← ${L1.lbl}-${N0.lbl}⁩`, fmt(d2) + ' م']);
   rows.push(['الفرق بين القطرين', `${fmt(Math.abs(d1 - d2) * 100)} سم${Math.abs(d1 - d2) < 0.005 ? ' ✓ متربع' : ''}`]);
+  { const df = Math.abs(d1 - d2), tl = S.set.tol || 0.05; rows.unshift(['<b>النتيجة</b>', df <= 0.005 ? '✅ مربعة (فرق القطرين ' + fmt(df * 1000) + ' مم)' : df <= tl ? '🟢 في التولرانس (فرق ' + fmt(df * 100) + ' سم)' : '🔴 مش مربعة (فرق القطرين ' + fmt(df * 100) + ' سم)']); }
   rows.push(['الزاوية بين المحورين', `${(90 - Math.abs(90 - ang)).toFixed(4)}°`]);
   rows.push([`ضلع ⁦${L0.lbl}⁩ / ⁦${L1.lbl}⁩`, `${fmt(U.dist2(c00, c01))} / ${fmt(U.dist2(c10, c11))}`]);
   rows.push([`ضلع ⁦${N0.lbl}⁩ / ⁦${N1.lbl}⁩`, `${fmt(U.dist2(c00, c10))} / ${fmt(U.dist2(c01, c11))}`]);
@@ -4817,7 +4868,7 @@ init();
 // ===== شريط المساعد الثابت =====
 (function () {
   const bar = $('#qask'), inp = $('#qaIn'); if (!bar) return; histRender();
-  const go = () => { try { if (vTimer) { clearTimeout(vTimer); vTimer = null; } } catch (_) { } const q = inp.value.trim(); if (!q) return; if (!S.D) return toast('افتح لوحة الأول'); S.set.lastAsk = q; saveSet(); inp.blur(); runAsk(q); };
+  const go = () => { try { if (vTimer) { clearTimeout(vTimer); vTimer = null; } } catch (_) { } const q = inp.value.trim(); $('#toast').classList.remove('on'); if (!q) return; if (!S.D) return toast('افتح لوحة الأول'); S.set.lastAsk = q; saveSet(); inp.blur(); runAsk(q); };
   $('#qaGo').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
   // الصوت: لو الكلام اتقطع، دوس 🎤 تاني خلال ثانيتين ونص يكمّل على نفس الجملة (من غير ما يتبعت)
   let vTimer = null;
@@ -4826,8 +4877,8 @@ init();
     const cont = vTimer != null; if (vTimer) { clearTimeout(vTimer); vTimer = null; }
     const t = await voiceAsk($('#qaMic')); if (!t) { if (cont && inp.value.trim()) go(); return; }
     inp.value = cont && inp.value.trim() ? inp.value.trim() + ' ' + t : t;
-    toast('🎤 اتسمع — دوس المايك تاني لو عايز تكمل الجملة', 2600);
-    vTimer = setTimeout(() => { vTimer = null; go(); }, 2800);
+    if (!S._vHint) { S._vHint = 1; toast('🎤 لو الجملة ما خلصتش دوس المايك تاني', 1800); }
+    go();
   };
   const sync = () => { bar.hidden = !(S.D && !$('#home').hidden === false) ; };
   setInterval(() => { const on = !!S.D && $('#home').hidden; if (bar.hidden === on) { bar.hidden = !on; resize(); } }, 600);
