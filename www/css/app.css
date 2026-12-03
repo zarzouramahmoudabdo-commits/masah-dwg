@@ -206,3 +206,6 @@ html.light #favs .fv{background:rgba(255,255,255,.95)}
 #qHist .hc{flex:none;border:1px solid var(--line);background:var(--bg);color:var(--mut);border-radius:14px;padding:4px 10px;font-size:12px}
 #nvVoice{flex:none}
 #result{z-index:8}
+
+.pit.hov{background:var(--acc2);border-color:var(--acc);transform:scale(1.08)}
+.cat{touch-action:manipulation}

@@ -1816,6 +1816,19 @@ function renderCats() {
     pn.hidden = false; catSync();
   });
   catSync();
+  // ضغطة مطوّلة على القسم → تفتح القايمة، حرّك صباعك على الأمر وسيبه ينفّذ (من غير ما ترفع)
+  $('#cats').querySelectorAll('[data-cat]').forEach(b => {
+    const c = CATS.find(x => x.k === b.dataset.cat); if (c.tool) return;
+    let tm = null, drag = false, hov = null, sx = 0, sy = 0;
+    const under = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest('#panel .pit'); };
+    const setHov = el => { if (hov === el) return; if (hov) hov.classList.remove('hov'); hov = el; if (hov) { hov.classList.add('hov'); try { navigator.vibrate && navigator.vibrate(8); } catch (_) { } } };
+    b.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; drag = false; clearTimeout(tm); tm = setTimeout(() => { if (openCat !== c.k) b.click(); drag = true; b._lp = 1; try { navigator.vibrate && navigator.vibrate(15); } catch (_) { } }, 320); });
+    const mv = e => { if (!drag) { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 12) clearTimeout(tm); return; } e.preventDefault(); setHov(under(e.clientX, e.clientY)); };
+    const end = e => { clearTimeout(tm); document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end); if (!drag) return; drag = false; const el = under(e.clientX, e.clientY) || hov; setHov(null); if (el && e.type === 'pointerup') el.click(); };
+    b.addEventListener('pointerdown', () => { document.addEventListener('pointermove', mv); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end); });
+    b.addEventListener('click', e => { if (b._lp) { b._lp = 0; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    b.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+  });
 }
 function closePanel() { openCat = null; $('#panel').hidden = true; catSync(); }
 function catSync() {
