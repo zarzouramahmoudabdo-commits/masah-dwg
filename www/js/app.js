@@ -1816,19 +1816,6 @@ function renderCats() {
     pn.hidden = false; catSync();
   });
   catSync();
-  // ضغطة مطوّلة على القسم → تفتح القايمة، حرّك صباعك على الأمر وسيبه ينفّذ (من غير ما ترفع)
-  $('#cats').querySelectorAll('[data-cat]').forEach(b => {
-    const c = CATS.find(x => x.k === b.dataset.cat); if (c.tool) return;
-    let tm = null, drag = false, hov = null, sx = 0, sy = 0;
-    const under = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest('#panel .pit'); };
-    const setHov = el => { if (hov === el) return; if (hov) hov.classList.remove('hov'); hov = el; if (hov) { hov.classList.add('hov'); try { navigator.vibrate && navigator.vibrate(8); } catch (_) { } } };
-    b.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; drag = false; clearTimeout(tm); tm = setTimeout(() => { if (openCat !== c.k) b.click(); drag = true; b._lp = 1; try { navigator.vibrate && navigator.vibrate(15); } catch (_) { } }, 320); });
-    const mv = e => { if (!drag) { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 12) clearTimeout(tm); return; } e.preventDefault(); setHov(under(e.clientX, e.clientY)); };
-    const end = e => { clearTimeout(tm); document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end); if (!drag) return; drag = false; const el = under(e.clientX, e.clientY) || hov; setHov(null); if (el && e.type === 'pointerup') el.click(); };
-    b.addEventListener('pointerdown', () => { document.addEventListener('pointermove', mv); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end); });
-    b.addEventListener('click', e => { if (b._lp) { b._lp = 0; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
-    b.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
-  });
 }
 function closePanel() { openCat = null; $('#panel').hidden = true; catSync(); }
 function catSync() {
@@ -3033,6 +3020,9 @@ function normCmd(txt) {
     .replace(/(?<![ء-ي])(?:وقع|وقعلي|وقعلى|وقفلي|وقف|طلعلي|طلع لي|هاتلي|هات لي|جيبلي|جبلي|ورينى|ورني|ورنيلي)(?![ء-ي])/g, ' هات ')
     .replace(/(?<![ء-ي])ال(?=فيل[اهة])/g, '');
   s = s.replace(/(?<![ء-ي])(?:ال)?(?:اكساد|اكسز|اكسسات|اكساط|اكسيس)(?![ء-ي])/g, ' اكسات ')
+  s = s.replace(/(?<![ء-ي])(?:ال)?(?:اجساد|اجسام|اكسب|اكسبات)(?![ء-ي])/g, ' اكسات ')
+    .replace(/(?<![ء-ي])(?:افسد|افصت|اوفسد|افسط|اوفسط|اوفص|افصد|لافست|لقيت|القيت|لفست|الفست|اكست|اكسط|اكسد)(?=\s+(?:(?:كل|جميع)\s+)?(?:ال)?\s*(?:اكس|محاور|محور|محاوير|فيل|\d|[A-Za-z]))/g, ' افست ')
+    .replace(/(?<![ء-ي])(?:لجوه|لجواه|لجوا|لجو|جوه|جوا)(?![ء-ي])/g, ' لداخل ')
     .replace(/(?<![ء-ي])(?:مش|ما|مبقتش|مبقاش)\s*(?:عايز|عاوز|محتاج|عاوزه|عايزه|عايزين|عاوزين|محتاجه)(?:\s*اشوف)?(?![ء-ي])/g, ' اخفي ')
     .replace(/(?<![ء-ي])(?:عايز|عاوز|عاوزه|عايزه|عايزين|عاوزين|نفسي|محتاج|ممكن|تقدر)\s*(?:ا)?(?:شوف|اشوف|اري|ارى)(?![ء-ي])/g, ' اظهر ')
     .replace(/(?<![ء-ي])(?:ا)?(?:وريني|ورني|ورينا|اوريني)(?![ء-ي])/g, ' اظهر ')
@@ -3555,7 +3545,7 @@ function askMacro(q) {
     const run = z => { for (const st of steps) { try { runAsk(z ? `${stripZone(st)} في فيلا ${z}` : st); } catch (_) { } } };
     if (Z.length) Z.forEach(run); else run(null); say(`اتنفذ «${k}»${Z.length ? ' على ' + Z.join('، ') : ''} (${steps.length} خطوات)`, 3500); return true; } }
   // مساعدة
-  if (/^\s*(?:ايه|اي)?\s*(?:ال)?(?:اوامر|مساعده|help|تعليمات|دليل|قايمه الاوامر|الاوامر)\b/i.test(nq) || /اقدر\s*(?:اقول|اطلب|اكتب)\s*(?:ايه|اي)|اقول\s*ايه|ازاي\s*(?:استخدم|اشتغل)|(?:ايه|اي)\s*(?:اللي)?\s*(?:تقدر|بتقدر|ينفع)\s*تعمل/.test(nq)) {
+  if (/^\s*(?:ايه|اي)?\s*(?:ال)?(?:اوامر|مساعده|help|تعليمات|دليل|قايمه الاوامر|الاوامر)(?![ء-ي])/i.test(nq) || /اقدر\s*(?:اقول|اطلب|اكتب)\s*(?:ايه|اي)|اقول\s*ايه|ازاي\s*(?:استخدم|اشتغل)|(?:ايه|اي)\s*(?:اللي)?\s*(?:تقدر|بتقدر|ينفع)\s*تعمل/.test(nq)) {
     const mc = nq.match(/(?:ال)?اوامر\s*(?:ال)?(افست|ابعاد|مقاسات|نقط|حسابات|فلل|عرض|فلتر|رسم|تصدير|تراجع)/); const MAP = { افست: 0, ابعاد: 1, مقاسات: 1, نقط: 2, حسابات: 4, فلل: 5, عرض: 6, فلتر: 6, رسم: 7, تصدير: 8, تراجع: 9 };
     helpShow(mc ? MAP[mc[1]] : null); return true; }
   // الأمر ده غلط
@@ -3617,7 +3607,8 @@ function askPre(q) {
     snapshot(); S.points = S.points.filter(p => p.code !== 'AXOFF'); reindex(); changed(); redraw(); say(`اتمسح ${n} نقطة أوفست`); return true;
   }
   // مسح كل النقط اللي على اللوحة: فوراً ومن غير ما يلمس أي حاجة تانية (فيه تراجع)
-  if (/^\s*(?:امسح|مسح|احذف|حذف|شيل|الغي|ازل)\s*(?:كل)?\s*(?:ال)?(?:نقط|نقاط)\s*(?:(?:اللي|الي|الموجود[هة]?)\s*)?(?:(?:في|ف|على|ع)\s*(?:ال)?(?:لوحه|مشروع|شاشه|رسمه))?\s*(?:كلها|كلهم)?\s*(?:و\s*(?:ال)?(?:ارقامها|ارقامهم|ارقام|اسمائها|اسماءها|اسمائهم|ترقيمها|ترقيم|اسامي|اسماء))?\s*$/.test(nq)) {
+  const _allPts = (() => { const m = nq.match(/^\s*(?:امسح|مسح|احذف|حذف|شيل|الغي|ازل|نضف|فضي|فضى)\s+(.*?)\s*(?:ال)?(?:نقط|نقاط)(?![ء-ي])(.*)$/); if (!m) return false; if (/\d/.test(q)) return false; const pre = m[1].trim(), post = m[2].trim(); const OK = /^(?:(?:كل|كله|كلها|كلهم|دي|دول|ده|اللي|الي|الموجود[هة]?|موجود[هة]?|الموجودين|موجودين|معمول[هة]?|الظاهر[هة]?|ظاهر[هة]?|علي|على|ع|في|ف|ال|لوحه|اللوحه|الشاشه|شاشه|رسمه|الرسمه|مشروع|المشروع|كده|بتاعتي|بتاعت[يى]|لسه|خالص|تماما|نهائي|و)\s*)*$/; return OK.test(pre) && OK.test(post); })();
+  if (_allPts || /^\s*(?:امسح|مسح|احذف|حذف|شيل|الغي|ازل)\s*(?:كل)?\s*(?:ال)?(?:نقط|نقاط)\s*(?:(?:اللي|الي|الموجود[هة]?)\s*)?(?:(?:في|ف|على|ع)\s*(?:ال)?(?:لوحه|مشروع|شاشه|رسمه))?\s*(?:كلها|كلهم)?\s*(?:و\s*(?:ال)?(?:ارقامها|ارقامهم|ارقام|اسمائها|اسماءها|اسمائهم|ترقيمها|ترقيم|اسامي|اسماء))?\s*$/.test(nq)) {
     const keep = S.points.filter(p => p.lock), n = S.points.length - keep.length; if (!S.points.length) { say('مفيش نقط على اللوحة'); return true; } if (!n) { say('كل النقط مقفولة — افتحها الأول'); return true; }
     snapshot(); S.points = keep; S.ptMap.clear(); keep.forEach(p => S.ptMap.set(String(p.id), p)); reindex(); changed(); redraw(); say(`اتمسحت ${n} نقطة — «تراجع» يرجعهم`, 3500); return true;
   }
@@ -4924,19 +4915,39 @@ init();
   renderFav();
   // ضغطة طويلة على أيقونة تحت = معاينة خفيفة لمحتواها
   const gh = document.createElement('div'); gh.id = 'ghost'; gh.hidden = true; document.body.appendChild(gh);
-  let tm = null, shown = false;
-  const hide = () => { clearTimeout(tm); gh.hidden = true; };
+  let tm = null, shown = false, drag = false, hov = -1, cur = null, sy0 = 0, auto = null;
+  const hide = () => { clearTimeout(tm); clearInterval(auto); gh.hidden = true; drag = false; hov = -1; };
+  const spans = () => [...gh.querySelectorAll('span')];
+  const setHov = i => { if (i === hov) return; const L = spans(); if (L[hov]) L[hov].classList.remove('hov'); hov = i; if (L[i]) { L[i].classList.add('hov'); try { navigator.vibrate && navigator.vibrate(8); } catch (_) { } } };
+  const pickAt = y => { const L = spans(); if (!L.length) return -1; let best = -1, bd = 1e9; L.forEach((el, i) => { const r = el.getBoundingClientRect(); const d = y >= r.top && y <= r.bottom ? 0 : Math.min(Math.abs(y - r.top), Math.abs(y - r.bottom)); if (d < bd) { bd = d; best = i; } }); return best; };
+  const mv = e => {
+    if (!drag) { if (Math.hypot(e.clientX - 0, 0) >= 0 && Math.abs(e.clientY - sy0) > 14) clearTimeout(tm); return; }
+    e.preventDefault(); const y = e.clientY, g = gh.getBoundingClientRect();
+    clearInterval(auto); const ov = gh.scrollHeight > gh.clientHeight + 2;
+    if (ov && (y < g.top + 28 || y > g.bottom - 28)) auto = setInterval(() => { gh.scrollTop += y < g.top + 28 ? -9 : 9; setHov(pickAt(y)); }, 30);
+    setHov(pickAt(y));
+  };
+  const end = e => {
+    document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end);
+    clearTimeout(tm); clearInterval(auto);
+    if (!drag) return; const i = hov, c = cur; drag = false;
+    if (i >= 0 && e.type === 'pointerup' && Math.abs(e.clientY - sy0) > 6) {
+      const [kind, k] = c.items[i]; gh.hidden = true; hov = -1; if (openCat) closePanel();
+      const t = document.createElement('button'); t.hidden = true; if (kind === 'tool') t.dataset.tool = k; else t.dataset.act = k; document.body.appendChild(t); t.click(); t.remove();
+    } else setTimeout(() => { gh.hidden = true; hov = -1; }, 400);
+  };
   $('#cats').addEventListener('pointerdown', e => {
-    const b = e.target.closest('[data-cat]'); if (!b) return; shown = false;
+    const b = e.target.closest('[data-cat]'); if (!b) return; shown = false; drag = false; sy0 = e.clientY;
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
     tm = setTimeout(() => {
       const c = CATS.find(x => x.k === b.dataset.cat); if (!c || !c.items) return;
-      shown = true; if (navigator.vibrate) try { navigator.vibrate(15); } catch (_) { }
-      gh.innerHTML = c.items.map(([, , ic, t]) => `<span><b>${ic}</b>${t}</span>`).join('');
+      shown = true; drag = true; cur = c; hov = -1; if (navigator.vibrate) try { navigator.vibrate(15); } catch (_) { }
+      gh.innerHTML = c.items.map(([, , ic, t]) => `<span><b>${ic}</b>${t}</span>`).join(''); gh.scrollTop = 0;
       const r = b.getBoundingClientRect(); gh.hidden = false;
       const w = gh.offsetWidth; gh.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px'; gh.style.bottom = (innerHeight - r.top + 8) + 'px';
-    }, 420);
+    }, 350);
   });
-  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('#cats').addEventListener(ev, () => { clearTimeout(tm); if (shown) setTimeout(() => { gh.hidden = true; }, 700); });
+  $('#cats').addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
   $('#cats').addEventListener('click', e => { if (shown) { e.stopPropagation(); e.preventDefault(); shown = false; } }, true);
   $('#cats').addEventListener('contextmenu', e => e.preventDefault());
 })();
