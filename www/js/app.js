@@ -3417,8 +3417,96 @@ function semanticCanon(nq) {
   if (!verb && MAK && DIM && (AX || !PTS)) return OFS ? 'اعمل مقاس للاكسات المتافسته' : 'اعمل مقاس لكل الاكسات';
   return null;
 }
+// ===== موسوعة أوامر التنفيذ (محرك مبوّب: فعل + موضوع بأي صياغة) =====
+const CLRW = { 'احمر': '#ff3b30', 'حمرا': '#ff3b30', 'اصفر': '#ffd60a', 'اخضر': '#34c759', 'ازرق': '#4aa3ff', 'ابيض': '#ffffff', 'اسود': '#000000', 'برتقالي': '#ff9f0a', 'بنفسجي': '#bf5af2', 'سماوي': '#5ac8fa', 'وردي': '#ff6b9d', 'رمادي': '#9a9a9a' };
+const SHAPEW = [[/دايره\s*فاضيه|دايره\s*مفرغه|circle/, 'circle'], [/دايره\s*ومعاها\s*علامه|علامه\s*ودايره|crosscircle/, 'crossCircle'], [/مربع\s*فاضي|مربع\s*مفرغ/, 'sqo'], [/نقطه\s*صغيره|دوت|dot|نقطه/, 'dot'], [/دايره/, 'circle'], [/مربع/, 'square'], [/مثلث/, 'tri'], [/علامه\s*x|اكس\s*علامه|ضرب/, 'x'], [/زائد|علامه\s*\+|صليب/, 'cross']];
+function askReg(q) {
+  const nq = normCmd(q).replace(/(^|\s)علي(?=\s|$)/g, '$1على').replace(/(^|\s)الي(?=\s|$)/g, '$1الى'), qq = q.replace(/[ً-ْ]/g, '').replace(/[أإآ]/g, 'ا');
+  const has = re => re.test(nq), say2 = say;
+  const DEL = has(/(?:^|\s)(?:امسح|مسح|احذف|حذف|ازل|ازيل)(?:ها|هم|ه)?(?=\s|$)/), HID = has(/(?:^|\s)(?:اخفي|اخفى|اطفي|شيل|اقفل|ازل|وقف|بطل)(?:ها|هم|ه)?(?=\s|$)/), SHO = has(/(?:^|\s)(?:اظهر|ظهر|اعرض|رجع|افتح|شغل|فعل)(?:ها|هم|ه|لي)?(?=\s|$)/), SET = has(/(?:^|\s)(?:خلي|خلى|غير|عدل|اضبط|ظبط|ضبط|اجعل|حط|بدل|خليه|خليها)(?:ها|هم|ه|لي)?(?=\s|$)/);
+  const nums = (nq.match(/-?\d+(?:\.\d+)?/g) || []).map(Number), rng = qq.match(/من\s*(\d+)\s*(?:الى|إلى|ل|لحد|لـ|حتى|حتي)\s*(\d+)/), zone = parseCmd(qq.replace(/(?:ال|ل|لل|ب)?(?:نقطه|نقطة|نقط|نقاط)\s*(?:رقم)?\s*[A-Za-z]{0,3}\s?\d{1,6}/gi, ' ')).zone;
+  const unitM = (v, u) => parseFloat(v) * (u === 'سم' ? 0.01 : u === 'مم' ? 0.001 : 1);
+  const inRange = (a, b) => S.points.filter(p => /^\d+$/.test(String(p.id)) && +p.id >= Math.min(a, b) && +p.id <= Math.max(a, b));
+  const ptSel = () => rng ? inRange(+rng[1], +rng[2]) : S.points;
+  const ptOf = id => S.ptMap.get(String(id).trim());
+  const fmt3 = v => (+v).toFixed(3);
+  let m;
+  // ---- الشاشة: تكبير/تصغير/ضبط/تحريك ----
+  if (/(?:^|\s)(?:كبر|قرب|زوم\s*ان|zoom\s*in|زووم\s*ان)\s*(?:ال)?(?:شاشه|لوحه|رسمه|منظر)?\s*(?:شويه|شوية|اكتر)?\s*$/.test(nq) && !/ارقام|نقط|نقاط|خط|كتابه/.test(nq)) { zoomAt(W / 2, H / 2, 1.6); say2('اتكبرت الشاشة'); return true; }
+  if (/(?:^|\s)(?:صغر|بعد|ابعد|زوم\s*اوت|zoom\s*out|زووم\s*اوت)\s*(?:ال)?(?:شاشه|لوحه|رسمه|منظر)?\s*(?:شويه|شوية|اكتر)?\s*$/.test(nq) && !/ارقام|نقط|نقاط|خط|كتابه/.test(nq)) { zoomAt(W / 2, H / 2, 1 / 1.6); say2('اتصغرت الشاشة'); return true; }
+  if (/(?:ا)?(?:ضبط|ظبط|اعرض|اظهر|وسع|ورينا|وريني)\s*(?:ال)?(?:شاشه)?\s*(?:على)?\s*(?:ال)?(?:رسمه|لوحه|شاشه|كل\s*حاجه)?\s*(?:كلها|كامله)\s*$|^\s*(?:ا)?(?:ضبط|ظبط)\s*(?:ال)?(?:شاشه|لوحه|الرسمه)(?:\s*على\s*(?:ال)?(?:رسمه|لوحه))?\s*$|zoom\s*extents|(?:اعرض|اظهر)\s*(?:كل)\s*(?:ال)?(?:لوحه|رسمه)/.test(nq)) { zoomExtents(); say2('اتضبطت الشاشة على الرسمة'); return true; }
+  m = qq.match(/(?:حرك|زحزح|اسحب|روح|اطلع|انزل)\s*(?:ال)?(?:شاش[هة]|لوح[هة]|رسم[هة]|كاميرا)?\s*(?:ل|لـ|ناحيه|ناحية|على)?\s*(شمال|جنوب|شرق|غرب|فوق|تحت|يمين|يسار)\s*(\d+(?:\.\d+)?)?\s*(م|متر|سم)?/);
+  if (m && /(?:شاشه|لوحه|رسمه|كاميرا)/.test(nq) && !/نقطه|نقط/.test(nq)) { const d = m[2] ? unitM(m[2], m[3]) : 30 / S.view.s * 0 + Math.max(5, (W / S.view.s) * 0.25), v = { 'شمال': [0, 1], 'فوق': [0, 1], 'جنوب': [0, -1], 'تحت': [0, -1], 'شرق': [1, 0], 'يمين': [1, 0], 'غرب': [-1, 0], 'يسار': [-1, 0] }[m[1]]; S.view.cx += v[0] * d; S.view.cy += v[1] * d; redraw(); say2(`اتحركت الشاشة ${m[1]}`); return true; }
+  // ---- تراجع/إعادة بعدد ----
+  m = nq.match(/^\s*(?:تراجع|ارجع|رجع|الغي)\s*(?:عن)?\s*(?:اخر)?\s*(\d+)\s*(?:مرات|مره|خطوات|خطوه|حاجات|اوامر)?\s*$/);
+  if (m) { const n = Math.min(+m[1], 50); let k = 0; for (; k < n && S.undo.length; k++) undo(); say2(`اتراجع عن ${k} خطوة`); return true; }
+  m = nq.match(/^\s*(?:اعاده|اعد|ارجع\s*تاني|redo)\s*(\d+)\s*(?:مرات|مره|خطوات|خطوه)?\s*$/);
+  if (m) { const n = Math.min(+m[1], 50); let k = 0; for (; k < n && S.redo.length; k++) redoF(); say2(`اتعاد ${k} خطوة`); return true; }
+  // ---- المظهر: الوضع/الحجم/الشكل/اللون/الدقة ----
+  const SETL = SET || SHO || /^\s*(?:حجم|لون|شكل|دقه|علامه|مقاس\s*(?:ال)?(?:نقط|ارقام))/.test(nq);
+  if (SETL) {
+    if (/(?:نهاري|فاتح[هة]?|ابيض|light)/.test(nq) && /(?:شاشه|وضع|لوحه|خلفيه|مظهر|النهار)/.test(nq)) { S.set.light = true; saveSet(); redraw(); say2('الوضع النهاري'); return true; }
+    if (/(?:ليلي|غامق[هة]?|اسود|dark)/.test(nq) && /(?:شاشه|وضع|لوحه|خلفيه|مظهر|الليل)/.test(nq)) { S.set.light = false; saveSet(); redraw(); say2('الوضع الليلي'); return true; }
+    m = nq.match(/(?:حجم|مقاس)\s*(?:ال)?(?:نقطه|نقط|نقاط|علامه)\s*(?:=|ب|الى|إلى|ل|يبقى)?\s*(\d+)/);
+    if (m && SETL) { S.set.ptSize = Math.max(2, Math.min(30, +m[1])); saveSet(); redraw(); say2(`حجم النقطة ${S.set.ptSize}`); return true; }
+    m = nq.match(/(?:حجم|مقاس)\s*(?:ال)?(?:ارقام|كتابه|خط|لابل)\s*(?:ال)?(?:نقط|نقاط)?\s*(?:=|ب|الى|إلى|ل|يبقى)?\s*(\d+)/);
+    if (m && SETL) { S.set.labelPx = Math.max(8, Math.min(40, +m[1])); saveSet(); redraw(); say2(`حجم الأرقام ${S.set.labelPx}`); return true; }
+    m = nq.match(/(?:ال)?(?:دقه|دقة|ارقام\s*عشريه|عشري)\s*(?:=|ب|الى|إلى|ل|يبقى)?\s*(\d)\s*(?:ارقام|رقم)?\s*(?:عشريه|عشري)?/) || nq.match(/(\d)\s*(?:ارقام|رقم)\s*(?:عشريه|عشري|بعد\s*الفاصله)/);
+    if (m && SETL && /(?:دقه|عشري|عشريه)/.test(nq)) { S.set.dec = Math.max(0, Math.min(6, +m[1])); saveSet(); redraw(); say2(`الدقة ${S.set.dec} أرقام عشرية`); return true; }
+    m = nq.match(/(?:شكل|علامه)\s*(?:ال)?(?:نقطه|نقط|نقاط)\s*(?:=|ب|الى|إلى|ل|يبقى)?\s*(.+)$/);
+    if (m && SETL) { for (const [re, v] of SHAPEW) if (re.test(m[1])) { S.set.ptShape = v; saveSet(); redraw(); say2(`شكل النقطة ${m[1].trim()}`); return true; } }
+    m = nq.match(/لون\s*(?:ال)?(نقط|نقاط|نقطه|ارقام|كتابه|اسماء)\s*(?:=|ب|الى|إلى|ل|يبقى)?\s*(\S+)/);
+    if (m && SETL) { const c = CLRW[m[2]] || (/^[#]?[0-9a-f]{6}$/i.test(m[2]) ? '#' + m[2].replace('#', '') : null); if (c) { if (/ارقام|كتابه|اسماء/.test(m[1])) S.set.lblColor = c; else S.set.ptColor = c; saveSet(); redraw(); say2(`لون ${m[1]} ${m[2]}`); return true; } }
+    if (/(?:رجع|ارجع|اعاده|رجعلي)\s*(?:ال)?الوان|(?:الالوان|لون)\s*(?:ال)?(?:نقط|نقاط|ارقام)?\s*(?:الاصلي|الافتراضي|زي\s*ما\s*كان)/.test(nq)) { S.set.ptColor = ''; S.set.lblColor = ''; saveSet(); redraw(); say2('رجعت الألوان الأصلية'); return true; }
+  }
+  // ---- إظهار/إخفاء عناصر ----
+  const TOG = [[/(?:ال)?(?:خطوط|رسومات|رسوماتي)\s*(?:ال)?(?:مرسومه)?|(?:ال)?مرسوم/, 'lines', 'الخطوط المرسومة'], [/(?:ال)?(?:مساحات|مساحه\s*مرسومه)/, 'areas', 'المساحات'], [/(?:ال)?(?:نقط|نقاط)\s*(?:ال)?(?:رسمه|لوحه|dwg|اوتوكاد|الاصليه)/, 'dots', 'نقط الرسمة'], [/(?:ال)?(?:ابعاد|مقاسات)\s*(?:ال)?(?:مرسومه|بتاعتي)/, 'dims', 'الأبعاد']];
+  if (HID || SHO) for (const [re, k, nm] of TOG) if (re.test(nq) && !/(?:ابعاد|مقاس)\s*(?:ال)?(?:محاور|اكسات)/.test(nq) && /^\s*\S+(?:\s+\S+){0,3}\s*$/.test(nq)) { S.show[k] = !HID || SHO; redraw(); say2(HID && !SHO ? `اتخفت ${nm}` : `اتظهرت ${nm}`); return true; }
+  if ((HID || SHO) && /(?:سناب|التقاط|snap)/i.test(nq)) { S.set.snapOn = !(HID && !SHO); saveSet(); redraw(); say2(S.set.snapOn ? 'السناب شغال' : 'السناب مقفول'); return true; }
+  // ---- عمليات على النقط ----
+  m = nq.match(/(?:رقم|ترقيم)\s*(?:ال)?(?:نقط|نقاط)\s*(?:من|ابتدي\s*من|بداية)\s*(\d+)/) || nq.match(/(?:ابدا|ابتدي|ابدأ)\s*(?:ال)?ترقيم\s*(?:من)?\s*(\d+)/);
+  if (m) { const L = S.points.filter(p => !p.lock); if (!L.length) { say2('مفيش نقط'); return true; } snapshot(); let k = +m[1]; S.ptMap.clear(); L.forEach(p => { p.id = String(k++); }); reindex(); changed(); redraw(); say2(`اترقمت ${L.length} نقطة من ${m[1]} لـ ${k - 1}`); return true; }
+  m = qq.match(/(?:خلي|غير|ظبط|ضبط|حط|سجل)\s*(?:ال)?كود\s*(?:ال)?(?:نقط|نقاط)\s*(?:من\s*\d+\s*(?:الى|إلى|ل|لحد|لـ)\s*\d+)?\s*(?:=|ب|الى|إلى|ل|يبقى|لـ)?\s*([A-Za-z0-9_؀-ۿ]+)\s*$/);
+  if (m) { const L = ptSel().filter(p => !p.lock); if (!L.length) { say2('مفيش نقط'); return true; } snapshot(); L.forEach(p => { p.code = m[1]; }); changed(); redraw(); say2(`كود ${L.length} نقطة = ${m[1]}`); return true; }
+  m = nq.match(/(?:زود|زوّد|ارفع|علي|اطلع|انزل|نزل|قلل|اخفض)\s*(?:ال)?(?:منسوب|مناسيب)\s*(?:ال)?(?:نقط|نقاط)?\s*(?:ب)?\s*(\d+(?:\.\d+)?)\s*(م|متر|سم|مم)?/);
+  if (m) { const up = /(?:زود|زوّد|ارفع|علي|اطلع)/.test(nq), d = unitM(m[1], m[2] || 'سم') * (up ? 1 : -1), L = ptSel().filter(p => !p.lock); snapshot(); L.forEach(p => { p.z = (+p.z || 0) + d; }); changed(); redraw(); say2(`${up ? 'اترفع' : 'اتنزل'} منسوب ${L.length} نقطة ${fmt(Math.abs(d) * 100)} سم`); return true; }
+  m = nq.match(/(?:(?:ضبط|ظبط|خلي|حط|سجل|غير)\s*)?(?:ال)?(?:منسوب|مناسيب)\s*(?:ال)?(?:نقط|نقاط)\s*(?:من\s*\d+\s*(?:الى|إلى|ل|لحد|لـ)\s*\d+)?\s*(?:=|ب|الى|إلى|ل|يبقى|لـ)?\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (m && rng) { const L = ptSel().filter(p => !p.lock); snapshot(); L.forEach(p => { p.z = +m[1]; }); changed(); redraw(); say2(`منسوب ${L.length} نقطة = ${m[1]}`); return true; }
+  m = qq.match(/(?:انسخ|كرر|كوبي)\s*(?:ال)?(?:نقط|نقاط)\s*(?:من\s*\d+\s*(?:الى|إلى|ل|لحد|لـ)\s*\d+)?\s*(\d+(?:\.\d+)?)\s*(م|متر|سم)?\s*(شمال|جنوب|شرق|غرب)/);
+  if (m) { const L = ptSel(), d = unitM(m[1], m[2]), v = { 'شمال': [0, 1], 'جنوب': [0, -1], 'شرق': [1, 0], 'غرب': [-1, 0] }[m[3]]; if (!L.length) { say2('مفيش نقط'); return true; } const list = L.map(p => ({ x: p.e + v[0] * d, y: p.n + v[1] * d, id: String(p.id) + 'c' })); addPtsList(list, 'CPY', 'نسخ'); redraw(); say2(`اتنسخت ${L.length} نقطة ${m[1]} ${m[2] || 'م'} ${m[3]}`); return true; }
+  // ---- حسابات/معلومات ----
+  const two = qq.match(/بين\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z0-9_@+\-\/]+)\s*(?:و|ول|لـ|ل|الى|إلى)\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z0-9_@+\-\/]+)/);
+  if (two && /(?:ازيموث|اتجاه|زاويه|انحراف)\s*(?:الخط)?/.test(nq) && !/محور/.test(nq)) { const A = ptOf(two[1]), B = ptOf(two[2]); if (!A || !B) { say2(`مفيش نقطة ${!A ? two[1] : two[2]}`); return true; } let az = Math.atan2(B.e - A.e, B.n - A.n) * 180 / Math.PI; if (az < 0) az += 360; const dms = x => { const d = Math.floor(x), mi = Math.floor((x - d) * 60), sc = ((x - d) * 60 - mi) * 60; return `${d}° ${mi}' ${sc.toFixed(1)}"`; }; showResult(`🧭 اتجاه ${two[1]} ← ${two[2]}`, [['الأزيموث', dms(az)], ['بالدرجات', fmt3(az) + '°'], ['المسافة', fmt3(Math.hypot(B.e - A.e, B.n - A.n)) + ' م']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+  if (two && /(?:فرق|اختلاف)\s*(?:ال)?(?:منسوب|ارتفاع|مناسيب)/.test(nq)) { const A = ptOf(two[1]), B = ptOf(two[2]); if (!A || !B) { say2(`مفيش نقطة ${!A ? two[1] : two[2]}`); return true; } showResult(`⬍ فرق المنسوب ${two[1]} ← ${two[2]}`, [[`منسوب ${two[1]}`, fmt3(A.z || 0)], [`منسوب ${two[2]}`, fmt3(B.z || 0)], ['الفرق', fmt3((B.z || 0) - (A.z || 0)) + ' م']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+  if (two && /(?:ميل|انحدار|slope)/i.test(nq)) { const A = ptOf(two[1]), B = ptOf(two[2]); if (!A || !B) { say2(`مفيش نقطة ${!A ? two[1] : two[2]}`); return true; } const dh = (B.z || 0) - (A.z || 0), d = Math.hypot(B.e - A.e, B.n - A.n); showResult(`📐 ميل ${two[1]} ← ${two[2]}`, [['المسافة الأفقية', fmt3(d) + ' م'], ['فرق المنسوب', fmt3(dh) + ' م'], ['الميل', d ? fmt3(dh / d * 100) + ' %' : '—'], ['النسبة', d && dh ? `1 : ${fmt3(Math.abs(d / dh))}` : '—']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+  m = qq.match(/(?:منسوب|ارتفاع)\s*(?:ال)?(?:نقطه|نقطة)\s*(?:رقم)?\s*([A-Za-z0-9_@+\-\/]+)\s*$/);
+  if (m && !/(?:خلي|غير|ظبط|حط)/.test(nq)) { const P = ptOf(m[1]); if (!P) { say2(`مفيش نقطة ${m[1]}`); return true; } showResult(`⬍ منسوب نقطة ${P.id}`, [['المنسوب', fmt3(P.z || 0) + ' م']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+  m = qq.match(/(?:مساحه|محيط|مساحة)\s*(?:ال)?(?:نقط|نقاط)\s*((?:[A-Za-z0-9_@+\-\/]+\s*(?:و|،|,)?\s*){3,})$/);
+  if (m) { const ids = m[1].match(/[A-Za-z0-9_@+\-\/]+/g).filter(x => x !== 'و'), P = ids.map(ptOf); if (P.some(p => !p)) { say2(`مفيش نقطة ${ids[P.findIndex(p => !p)]}`); return true; } let a = 0, pr = 0; for (let i = 0; i < P.length; i++) { const A = P[i], B = P[(i + 1) % P.length]; a += A.e * B.n - B.e * A.n; pr += Math.hypot(B.e - A.e, B.n - A.n); } a = Math.abs(a) / 2; showResult(`⬠ مساحة ${ids.length} نقطة`, [['المساحة', fmt3(a) + ' م²'], ['بالفدان', fmt3(a / 4200.83) + ' فدان'], ['المحيط', fmt3(pr) + ' م']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+  m = qq.match(/(?:مركز|نص|منتصف)\s*(?:ال)?(?:نقط|نقاط)\s*(?:من\s*(\d+)\s*(?:الى|إلى|ل|لحد|لـ)\s*(\d+))?\s*$/);
+  if (m && m[1]) { const L = inRange(+m[1], +m[2]); if (!L.length) { say2('مفيش نقط'); return true; } const x = L.reduce((t, p) => t + p.e, 0) / L.length, y = L.reduce((t, p) => t + p.n, 0) / L.length; addPtsList([{ x, y, id: `C${m[1]}-${m[2]}` }], 'CEN', 'مركز'); zoomToXY(x, y, 20); showResult('🎯 مركز النقط', [['E', fmt3(x)], ['N', fmt3(y)], ['عدد النقط', String(L.length)]], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+  m = qq.match(/نقط[هة]?\s*(?:على\s*بعد|بعد)?\s*(\d+(?:\.\d+)?)\s*(م|متر|سم)?\s*(?:و)?\s*(?:بزاويه|بزاوية|زاويه|ازيموث|باتجاه)\s*(\d+(?:\.\d+)?)\s*(?:درجه|درجة)?\s*(?:من|عن|ل)\s*(?:ال)?(?:نقطه|نقطة)\s*(?:رقم)?\s*([A-Za-z0-9_@+\-\/]+)/);
+  if (m) { const B = ptOf(m[4]); if (!B) { say2(`مفيش نقطة ${m[4]}`); return true; } const d = unitM(m[1], m[2]), a = +m[3] * Math.PI / 180; const x = B.e + d * Math.sin(a), y = B.n + d * Math.cos(a); addPtsList([{ x, y, id: `P${m[4]}_${m[3]}` }], 'POL', 'قطبي'); zoomToXY(x, y, 12); say2(`اتضافت نقطة على بعد ${m[1]} ${m[2] || 'م'} بزاوية ${m[3]}° من ${m[4]}`); return true; }
+  if (/(?:كام|عدد)\s*(?:ال)?(?:فيلا|فلل|فيلات)/.test(nq) && !/\d/.test(nq)) { const V = allVillas(); showResult('🏘 الفلل في اللوحة', [['العدد', String(V.length)], ['من → إلى', V.length ? `${V[0]} → ${V[V.length - 1]}` : '—']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+  if (/(?:كام|عدد)\s*(?:ال)?(?:خطوط|خط|ابعاد|بعد|مقاسات|مقاس)/.test(nq) && !/\d|محاور|اكسات/.test(nq)) { const n = (t) => S.objs.filter(o => o.t === t).length; showResult('🔢 اللي على اللوحة', [['خطوط مرسومة', String(n('line'))], ['أبعاد', String(n('dim'))], ['دواير', String(n('circle'))], ['نصوص', String(n('text'))], ['نقط', String(S.points.length)]], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+  m = nq.match(/(?:اخر|اول|آخر)\s*(?:ال)?نقطه\s*(?:اتضافت|اتعملت)?\s*$/);
+  if (m && !DEL && !HID) { const P = /اول/.test(nq) ? S.points[0] : S.points[S.points.length - 1]; if (!P) { say2('مفيش نقط'); return true; } S.flash = P.id; zoomToXY(P.e, P.n, 12); say2(`نقطة ${P.id}`); return true; }
+  // ---- تصدير النقط ----
+  if (/(?:صدر|نزل|حمل|ابعت|اطلع|هات|ارفع|اعمل|ملف)\s*(?:لي)?\s*(?:ملف)?\s*(?:ال)?(?:نقط|نقاط)/.test(nq) && /(csv|سي\s*اس\s*في|اكسل|sdr|سدر|dxf|دي\s*اكس\s*اف|اوتوكاد|كاد)/i.test(nq) && !/فيلا|محاور|اكسات|متافست|اوفست|تقاطع|رئيسي/.test(nq)) {
+    if (!S.points.length) { say2('مفيش نقط أصدّرها'); return true; } const bn = baseName();
+    if (/sdr|سدر/i.test(nq)) exportData(bn + '-points.sdr', PT.toSDR(S.points), 'text/plain'); else if (/dxf|دي\s*اكس\s*اف|اوتوكاد|كاد/i.test(nq)) exportData(bn + '-survey.dxf', buildDXF(false), 'application/dxf'); else exportData(bn + '-points.csv', PT.toCSV(S.points, S.set.csv, S.set.dec), 'text/csv');
+    say2('بجهز الملف'); return true;
+  }
+  // ---- رسم ----
+  m = qq.match(/(?:ارسم|اعمل|وصل)\s*(?:لي)?\s*مستطيل\s*(?:من|بين)?\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z0-9_@+\-\/]+)\s*(?:و|ل|لـ|لنقطه|الى|إلى)\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z0-9_@+\-\/]+)/);
+  if (m) { const A = ptOf(m[1]), B = ptOf(m[2]); if (!A || !B) { say2(`مفيش نقطة ${!A ? m[1] : m[2]}`); return true; } snapshot(); S.objs.push({ t: 'line', ex: 1, closed: true, v: [{ x: A.e, y: A.n }, { x: B.e, y: A.n }, { x: B.e, y: B.n }, { x: A.e, y: B.n }] }); changed(); redraw(); zoomToXY((A.e + B.e) / 2, (A.n + B.n) / 2, Math.max(Math.abs(B.e - A.e), Math.abs(B.n - A.n)) * 1.6 + 4); say2(`اترسم مستطيل ${fmt3(Math.abs(B.e - A.e))} × ${fmt3(Math.abs(B.n - A.n))} م`); return true; }
+  m = nq.match(/(?:امسح|مسح|احذف|شيل|الغي)\s*(?:ال)?(?:اخر|آخر)\s*(خط|بعد|مقاس|دايره|نص|كتابه|رسمه|حاجه)/);
+  if (m) { const T = { 'خط': 'line', 'بعد': 'dim', 'مقاس': 'dim', 'دايره': 'circle', 'نص': 'text', 'كتابه': 'text' }[m[1]], L = S.objs.filter(o => o.ex && (!T || o.t === T)); if (!L.length) { say2('مفيش حاجة مرسومة أمسحها'); return true; } snapshot(); const o = L[L.length - 1]; S.objs = S.objs.filter(x => x !== o); changed(); redraw(); say2(`اتمسح آخر ${m[1]}`); return true; }
+  return false;
+}
 function askPre(q) {
   if (askBulk(q)) return true;
+  if (askReg(q)) return true;
   { const nq0 = normCmd(q), mz = nq0.match(/^\s*(?:اظهر|اعرض|ركز|زووم|وديني|روح|ودينى)\s*(?:على|ل|لـ|ع)?\s*(?:ال)?(?:فيلا|مبني|مبنى)?\s*(\d{3,5})\s*$/); if (mz) { villaZoom(mz[1]); return true; } }
   if (askExec2(q)) return true;
   if (askExec(q)) return true;
