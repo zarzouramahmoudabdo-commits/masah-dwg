@@ -3130,7 +3130,7 @@ async function voiceAsk(btn) {
 // ===== أوامر المسح/الإخفاء/الإظهار: لازم نفرّق بينهم (مسح = حذف نهائي، إخفاء = مؤقت) =====
 // ===== أوامر تنفيذ: إضافة/تحريك/إعادة تسمية/رسم (وعكسها) =====
 function askExec(q) {
-  const nq = normCmd(q), qq = q.replace(/[ً-ْ]/g, '');
+  const nq = normCmd(q), qq = q.replace(/[ً-ْ]/g, '').replace(/[أإآ]/g, 'ا');
   const NUM = '(\\d+(?:\\.\\d+)?)', DIR = '(شمال|جنوب|شرق|غرب)', UNIT = '(?:\\s*(م|متر|سم|مم))?';
   const unit = (v, u) => parseFloat(v) * (u === 'سم' ? 0.01 : u === 'مم' ? 0.001 : 1);
   const dirv = d => ({ 'شمال': [0, 1], 'جنوب': [0, -1], 'شرق': [1, 0], 'غرب': [-1, 0] })[d];
@@ -3142,43 +3142,152 @@ function askExec(q) {
   let m;
   // --- مسح اللي اتعمل بالأوامر دي ---
   if (/^\s*(?:امسح|مسح|احذف|حذف|شيل|الغي)\s*(?:كل)?\s*(?:ال)?(?:رسم|مرسوم|اللي رسمته|اللي رسمناه|الخطوط|النصوص|الدواير|الدوائر|رسوماتي)\s*$/.test(nq)) {
-    const L = S.objs.filter(o => o.ex); if (!L.length) { toast('مفيش حاجة مرسومة بالأوامر أمسحها'); return true; }
-    snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); toast(`اتمسح ${L.length} عنصر مرسوم`); return true;
+    const L = S.objs.filter(o => o.ex); if (!L.length) { say('مفيش حاجة مرسومة بالأوامر أمسحها'); return true; }
+    snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); say(`اتمسح ${L.length} عنصر مرسوم`); return true;
   }
   // --- إضافة نقطة بإحداثي ---
   if (new RegExp(`(?:حط|ضيف|اضف|اعمل|سجل|انشئ|اضافه)\\s*${PW}(?:رقم\\s*(\\S+)\\s*)?`).test(nq) && !/(?:على|عند|ف|في)\s*(?:محور|اكس)/.test(nq)) {
     const c = qq.match(/(\d{4,7}(?:\.\d+)?)\D{1,12}?(\d{5,8}(?:\.\d+)?)/);
-    if (c) { const idm = qq.match(/رقم\s*([A-Za-z0-9_-]+)/); const pt = addPt(parseFloat(c[1]), parseFloat(c[2]), idm ? idm[1] : null); toast(`اتضافت نقطة ${pt.id}`); return true; }
+    if (c) { const idm = qq.match(/رقم\s*([A-Za-z0-9_-]+)/); const pt = addPt(parseFloat(c[1]), parseFloat(c[2]), idm ? idm[1] : null); say(`اتضافت نقطة ${pt.id}`); return true; }
     // نقطة على بعد X م شمال/جنوب/شرق/غرب نقطة N
     m = qq.match(new RegExp(`${NUM}${UNIT}\\s*${DIR}\\s*(?:من|ل|لـ)?\\s*${PW}([A-Za-z0-9_-]+)`));
-    if (m) { const B = xyOf(m[4]); if (!B) { toast(`مش لاقي نقطة ${m[4]}`); return true; } const d = unit(m[1], m[2]), v = dirv(m[3]); const pt = addPt(B.x + v[0] * d, B.y + v[1] * d); toast(`اتضافت نقطة ${pt.id} (${m[1]} ${m[2] || 'م'} ${m[3]} نقطة ${m[4]})`); return true; }
+    if (m) { const B = xyOf(m[4]); if (!B) { say(`مش لاقي نقطة ${m[4]}`); return true; } const d = unit(m[1], m[2]), v = dirv(m[3]); const pt = addPt(B.x + v[0] * d, B.y + v[1] * d); say(`اتضافت نقطة ${pt.id} (${m[1]} ${m[2] || 'م'} ${m[3]} نقطة ${m[4]})`); return true; }
   }
   // --- تحريك نقطة ---
   m = qq.match(new RegExp(`(?:حرك|زحزح|ازاح|انقل|اطلع)\\s*${PW}([A-Za-z0-9_-]+)\\s*${NUM}${UNIT}\\s*${DIR}`));
-  if (m) { const p = ptOf(m[1]); if (!p) { toast(`مفيش نقطة ${m[1]}`); return true; } const d = unit(m[2], m[3]), v = dirv(m[4]); snapshot(); p.e += v[0] * d; p.n += v[1] * d; changed(); redraw(); zoomToXY(p.e, p.n, 12); toast(`اتحركت نقطة ${m[1]} ${m[2]} ${m[3] || 'م'} ${m[4]} — «تراجع» يرجعها`); return true; }
+  if (m) { const p = ptOf(m[1]); if (!p) { say(`مفيش نقطة ${m[1]}`); return true; } if (p.lock) { say(`نقطة ${m[1]} مقفولة`); return true; } const d = unit(m[2], m[3]), v = dirv(m[4]); snapshot(); p.e += v[0] * d; p.n += v[1] * d; changed(); redraw(); zoomToXY(p.e, p.n, 12); say(`اتحركت نقطة ${m[1]} ${m[2]} ${m[3] || 'م'} ${m[4]} — «تراجع» يرجعها`); return true; }
   // --- إعادة تسمية / كود / منسوب ---
   m = qq.match(new RegExp(`(?:غير|بدل|عدل|سمي)\\s*(?:ال)?(?:اسم|رقم)\\s*${PW}([A-Za-z0-9_-]+)\\s*(?:ل|الى|إلى|ب|لـ)\\s*([A-Za-z0-9_-]+)`));
-  if (m) { const p = ptOf(m[1]); if (!p) { toast(`مفيش نقطة ${m[1]}`); return true; } if (S.ptMap.has(String(m[2]))) { toast(`الاسم ${m[2]} مستخدم`); return true; } snapshot(); S.ptMap.delete(String(p.id)); p.id = m[2]; S.ptMap.set(String(p.id), p); reindex(); changed(); redraw(); toast(`نقطة ${m[1]} بقت ${m[2]}`); return true; }
+  if (m) { const p = ptOf(m[1]); if (!p) { say(`مفيش نقطة ${m[1]}`); return true; } if (p.lock) { say(`نقطة ${m[1]} مقفولة`); return true; } if (S.ptMap.has(String(m[2]))) { say(`الاسم ${m[2]} مستخدم`); return true; } snapshot(); S.ptMap.delete(String(p.id)); p.id = m[2]; S.ptMap.set(String(p.id), p); reindex(); changed(); redraw(); say(`نقطة ${m[1]} بقت ${m[2]}`); return true; }
   m = qq.match(new RegExp(`(?:غير|بدل|عدل)\\s*(?:ال)?كود\\s*${PW}([A-Za-z0-9_-]+)\\s*(?:ل|الى|إلى|ب|لـ)\\s*(\\S+)`));
-  if (m) { const p = ptOf(m[1]); if (!p) { toast(`مفيش نقطة ${m[1]}`); return true; } snapshot(); p.code = m[2]; changed(); redraw(); toast(`كود نقطة ${m[1]} = ${m[2]}`); return true; }
+  if (m) { const p = ptOf(m[1]); if (!p) { say(`مفيش نقطة ${m[1]}`); return true; } snapshot(); p.code = m[2]; changed(); redraw(); say(`كود نقطة ${m[1]} = ${m[2]}`); return true; }
   m = qq.match(new RegExp(`(?:خلي|خلى|غير|ظبط|ظبط|ضبط|سجل|حط)?\\s*(?:ال)?(?:منسوب|ارتفاع|z)\\s*${PW}([A-Za-z0-9_-]+)\\s*(?:=|يبقى|يبقي|بقى|ب|الى|إلى|ل)?\\s*(-?\\d+(?:\\.\\d+)?)`, 'i'));
-  if (m) { const p = ptOf(m[1]); if (!p) { toast(`مفيش نقطة ${m[1]}`); return true; } snapshot(); p.z = parseFloat(m[2]); changed(); redraw(); toast(`منسوب نقطة ${m[1]} = ${m[2]}`); return true; }
+  if (m) { const p = ptOf(m[1]); if (!p) { say(`مفيش نقطة ${m[1]}`); return true; } snapshot(); p.z = parseFloat(m[2]); changed(); redraw(); say(`منسوب نقطة ${m[1]} = ${m[2]}`); return true; }
   // --- رسم خط بين نقطتين / وصل نقط / مضلع ---
   m = qq.match(new RegExp(`(?:ارسم|وصل|اعمل|رسم)\\s*(?:لي\\s*)?(?:خط\\s*)?(?:من|بين)?\\s*${PW}([A-Za-z0-9_-]+)\\s*(?:و|ل|لـ|لنقطه|الى|إلى|ب)\\s*(?:ال)?(?:نقطه|نقطة)?\\s*([A-Za-z0-9_-]+)\\s*$`));
-  if (m) { const A = xyOf(m[1]), B = xyOf(m[2]); if (!A || !B) { toast(`مش لاقي نقطة ${!A ? m[1] : m[2]}`); return true; } snapshot(); S.objs.push({ t: 'line', ex: 1, v: [{ x: A.x, y: A.y }, { x: B.x, y: B.y }] }); changed(); redraw(); zoomToXY((A.x + B.x) / 2, (A.y + B.y) / 2, Math.max(Math.hypot(B.x - A.x, B.y - A.y) * 1.5, 6)); toast(`اترسم خط ${m[1]} ← ${m[2]}`); return true; }
+  if (m) { const A = xyOf(m[1]), B = xyOf(m[2]); if (!A || !B) { say(`مش لاقي نقطة ${!A ? m[1] : m[2]}`); return true; } snapshot(); S.objs.push({ t: 'line', ex: 1, v: [{ x: A.x, y: A.y }, { x: B.x, y: B.y }] }); changed(); redraw(); zoomToXY((A.x + B.x) / 2, (A.y + B.y) / 2, Math.max(Math.hypot(B.x - A.x, B.y - A.y) * 1.5, 6)); say(`اترسم خط ${m[1]} ← ${m[2]}`); return true; }
   m = qq.match(/(?:وصل|ارسم|اعمل)\s*(?:ال)?(?:نقط|نقاط)\s*((?:[A-Za-z0-9_-]+\s*(?:و|،|,|ثم|بعدين)?\s*){3,})(مقفول|مضلع|مقفوله|واقفل|اقفل)?/);
-  if (m) { const ids = m[1].match(/[A-Za-z0-9_-]+/g).filter(x => !/^(?:و|ثم|بعدين)$/.test(x)); const P = ids.map(xyOf); if (P.some(p => !p)) { toast(`نقطة ${ids[P.findIndex(p => !p)]} مش موجودة`); return true; } snapshot(); S.objs.push({ t: 'line', ex: 1, closed: !!m[2], v: P.map(p => ({ x: p.x, y: p.y })) }); changed(); redraw(); toast(`اترسم خط بين ${ids.length} نقطة`); return true; }
+  if (m) { const ids = m[1].match(/[A-Za-z0-9_-]+/g).filter(x => !/^(?:و|ثم|بعدين)$/.test(x)); const P = ids.map(xyOf); if (P.some(p => !p)) { say(`نقطة ${ids[P.findIndex(p => !p)]} مش موجودة`); return true; } snapshot(); S.objs.push({ t: 'line', ex: 1, closed: !!m[2], v: P.map(p => ({ x: p.x, y: p.y })) }); changed(); redraw(); say(`اترسم خط بين ${ids.length} نقطة`); return true; }
   // --- بُعد بين نقطتين ---
   m = qq.match(new RegExp(`(?:اعمل|ضيف|حط|ارسم|هات)\\s*(?:لي\\s*)?(?:بعد|مقاس|ديمنشن)\\s*(?:بين)?\\s*${PW}([A-Za-z0-9_-]+)\\s*(?:و|ل|لـ|لنقطه|الى|إلى)\\s*(?:ال)?(?:نقطه|نقطة)?\\s*([A-Za-z0-9_-]+)`));
-  if (m) { const A = xyOf(m[1]), B = xyOf(m[2]); if (!A || !B) { toast(`مش لاقي نقطة ${!A ? m[1] : m[2]}`); return true; } snapshot(); S.objs.push({ t: 'dim', ex: 1, dax: 1, a: { x: A.x, y: A.y }, b: { x: B.x, y: B.y }, off: 1.5 }); S.show.dims = true; changed(); redraw(); zoomToXY((A.x + B.x) / 2, (A.y + B.y) / 2, Math.max(Math.hypot(B.x - A.x, B.y - A.y) * 1.6, 8)); toast(`اتعمل بُعد ${fmt(Math.hypot(B.x - A.x, B.y - A.y))} م`); return true; }
+  if (m) { const A = xyOf(m[1]), B = xyOf(m[2]); if (!A || !B) { say(`مش لاقي نقطة ${!A ? m[1] : m[2]}`); return true; } snapshot(); S.objs.push({ t: 'dim', ex: 1, dax: 1, a: { x: A.x, y: A.y }, b: { x: B.x, y: B.y }, off: 1.5 }); S.show.dims = true; changed(); redraw(); zoomToXY((A.x + B.x) / 2, (A.y + B.y) / 2, Math.max(Math.hypot(B.x - A.x, B.y - A.y) * 1.6, 8)); say(`اتعمل بُعد ${fmt(Math.hypot(B.x - A.x, B.y - A.y))} م`); return true; }
   // --- نص عند نقطة / دايرة حول نقطة ---
   m = qq.match(new RegExp(`(?:اكتب|ضيف|حط)\\s*(?:نص|كلمه|كلمة|تعليق)\\s*(.+?)\\s*(?:عند|على|جنب|عالـ|ع)\\s*${PW}([A-Za-z0-9_-]+)\\s*$`));
-  if (m) { const A = xyOf(m[2]); if (!A) { toast(`مش لاقي نقطة ${m[2]}`); return true; } snapshot(); S.objs.push({ t: 'text', ex: 1, x: A.x + 0.3, y: A.y + 0.3, s: m[1], h: 14 / S.view.s, rot: 0 }); changed(); redraw(); toast('اتكتب النص'); return true; }
+  if (m) { const A = xyOf(m[2]); if (!A) { say(`مش لاقي نقطة ${m[2]}`); return true; } snapshot(); S.objs.push({ t: 'text', ex: 1, x: A.x + 0.3, y: A.y + 0.3, s: m[1], h: 14 / S.view.s, rot: 0 }); changed(); redraw(); say('اتكتب النص'); return true; }
   m = qq.match(new RegExp(`(?:ارسم|اعمل|حط)\\s*(?:لي\\s*)?(?:دايره|دائره|دايرة|دائرة)\\s*(?:نصف\\s*قطرها|قطرها|نق|r)?\\s*${NUM}${UNIT}\\s*(?:حوالين|حول|على|عند|في)\\s*${PW}([A-Za-z0-9_-]+)`));
-  if (m) { const A = xyOf(m[3]); if (!A) { toast(`مش لاقي نقطة ${m[3]}`); return true; } const r = unit(m[1], m[2]) / (/\bقطرها\b/.test(qq) && !/نصف/.test(qq) ? 2 : 1); snapshot(); S.objs.push({ t: 'circle', ex: 1, c: { x: A.x, y: A.y }, r }); changed(); redraw(); zoomToXY(A.x, A.y, Math.max(r * 3, 6)); toast(`اترسمت دايرة نق ${fmt(r)} م`); return true; }
+  if (m) { const A = xyOf(m[3]); if (!A) { say(`مش لاقي نقطة ${m[3]}`); return true; } const r = unit(m[1], m[2]) / (/\bقطرها\b/.test(qq) && !/نصف/.test(qq) ? 2 : 1); snapshot(); S.objs.push({ t: 'circle', ex: 1, c: { x: A.x, y: A.y }, r }); changed(); redraw(); zoomToXY(A.x, A.y, Math.max(r * 3, 6)); say(`اترسمت دايرة نق ${fmt(r)} م`); return true; }
+  return false;
+}
+// ===== أوامر تنفيذ 2: تكرار/قوالب/ملخص/قسمة/امتداد/نقل/دوران/مرآة/منسوب جماعي/قفل =====
+const say = (msg, ...r) => { toast(msg, ...r); try { speak(String(msg).replace(/[«»⁦-⁩]/g, '').replace(/[—←→]/g, ' ')); } catch (_) { } };
+const ACTW = /افست|اوفست|مزاح|ازاح|زحزح|نقط|نقاط|مقاس|ابعاد|حط|ضيف|حرك|انقل|ارسم|وصل|غير|خلي|امسح|فلتر|قسم|دور|اعكس|امتداد|منسوب|اقفل|افتح|هات|وقع/;
+function noteQ(q) {
+  const nq = normCmd(q);
+  if (/^\s*(?:كرر|اعد|قالب|احفظ|شغل قالب|ايه|ملخص|قوالب|تراجع|اعاده)/.test(nq) || !ACTW.test(nq)) return;
+  S.lastExecQ = q; if (/افست|اوفست|مزاح|ازاح/.test(nq) && !/متافست|مافست/.test(nq)) S.lastOffQ = q;
+  const L = S.set.log || []; L.push({ t: Date.now(), q: q.slice(0, 120) }); S.set.log = L.slice(-200); try { saveSet(); } catch (_) { }
+}
+const stripZone = t => t.replace(/(?:(?:في|ف|على|ع)\s*)?(?:فيلا|فلا|فيلة)\s*\d{2,5}|(?:في|ف)\s+\d{2,5}(?!\s*(?:سم|م\b|متر|مم))/g, ' ').replace(/\s+/g, ' ').trim();
+function replayOn(text, zones) {
+  const base = stripZone(text), ok = [];
+  for (const z of zones) { try { runAsk(`${base} في فيلا ${z}`); ok.push(z); } catch (e) { toast('اتوقف عند فيلا ' + z); break; } }
+  if (ok.length) say(`اتكرر الأمر على ${ok.join('، ')}`, 3500);
+}
+function zonesIn(s) { return [...new Set((s.match(/\d{2,5}/g) || []))]; }
+function askExec2(q) {
+  const nq = normCmd(q), qq = q.replace(/[ً-ْ]/g, '').replace(/[أإآ]/g, 'ا');
+  const NUM = '(\\d+(?:\\.\\d+)?)', DIR = '(شمال|جنوب|شرق|غرب)', UNIT = '(?:\\s*(م|متر|سم|مم))?';
+  const unit = (v, u) => parseFloat(v) * (u === 'سم' ? 0.01 : u === 'مم' ? 0.001 : 1);
+  const dirv = d => ({ 'شمال': [0, 1], 'جنوب': [0, -1], 'شرق': [1, 0], 'غرب': [-1, 0] })[d];
+  const c0 = parseCmd(qq.replace(/(?:ال|ل|لل|ب)?(?:نقطه|نقطة|نقط|نقاط)\s*(?:رقم)?\s*[A-Za-z]{0,3}\s?\d{1,6}/gi, ' ')), zm = zoneMem(c0.zone);
+  const ptOf = no => S.ptMap.get(String(no).trim());
+  const inRange = (a, b) => S.points.filter(p => /^\d+$/.test(String(p.id)) && +p.id >= Math.min(a, b) && +p.id <= Math.max(a, b));
+  let m;
+  // ---------- كرر الأوفست / آخر أمر على فيلات ----------
+  m = nq.match(/^\s*(?:كرر|اعد|انسخ|طبق)\s*(?:ال)?(افست|اوفست|اخر\s*امر|الامر|الاخير)\s*(?:ده|دا|دي)?\s*(?:على|في|ف|ل|لـ)?\s*(.*)$/);
+  if (m) {
+    const text = /افست|اوفست/.test(m[1]) ? S.lastOffQ : S.lastExecQ, Z = zonesIn(m[2]);
+    if (!text) { toast('مفيش أمر سابق أكرره'); return true; }
+    if (!Z.length) { toast('قول الفيلا: «كرر آخر أمر على 304 و305»'); return true; }
+    replayOn(text, Z); return true;
+  }
+  // ---------- القوالب ----------
+  m = qq.match(/(?:احفظ|سجل|اعمل)\s*(?:ال)?قالب\s*([^\s:=]+)\s*[:=]\s*(.+)$/);
+  if (m) { S.set.tpl = Object.assign({}, S.set.tpl, { [m[1]]: m[2].trim() }); saveSet(); say(`اتحفظ القالب «${m[1]}»`); return true; }
+  m = qq.match(/(?:احفظ|سجل)\s*(?:ال)?(?:امر|اخر امر)\s*(?:ده|دا)?\s*(?:ك|ب)?قالب\s*(\S+)/) || qq.match(/(?:احفظ|سجل)\s*(?:ال)?(?:امر|اخر امر)\s*(?:ده|دا)?\s*(?:باسم|اسمه)\s*(\S+)/);
+  if (m) { if (!S.lastExecQ) { toast('مفيش أمر سابق أحفظه'); return true; } S.set.tpl = Object.assign({}, S.set.tpl, { [m[1]]: S.lastExecQ }); saveSet(); say(`اتحفظ القالب «${m[1]}»`); return true; }
+  m = qq.match(/(?:شغل|نفذ|طبق|استخدم)\s*(?:ال)?قالب\s*(\S+)\s*(.*)$/);
+  if (m) { const t = (S.set.tpl || {})[m[1]]; if (!t) { toast(`مفيش قالب «${m[1]}»`); return true; } const Z = zonesIn(m[2]); if (Z.length) replayOn(t, Z); else runAsk(t); return true; }
+  m = qq.match(/(?:امسح|احذف|شيل|الغي)\s*(?:ال)?قالب\s*(\S+)/);
+  if (m) { const T = Object.assign({}, S.set.tpl); if (!T[m[1]]) { toast(`مفيش قالب «${m[1]}»`); return true; } delete T[m[1]]; S.set.tpl = T; saveSet(); say(`اتمسح القالب «${m[1]}»`); return true; }
+  if (/^\s*(?:قوالبي|القوالب|ايه القوالب|ورينا القوالب|هات القوالب|قوالب)\s*$/.test(nq)) {
+    const T = S.set.tpl || {}, ks = Object.keys(T); if (!ks.length) { showResult('📋 القوالب', [['مفيش قوالب', 'احفظ واحد: «احفظ قالب فيلا: افست كل الاكسات متر لداخل وطلع نقط»']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+    showResult('📋 القوالب', ks.map(k => [k, T[k]]), [{ t: 'تمام', pri: true, fn: hideResult }]); return true;
+  }
+  // ---------- ملخص الجلسة ----------
+  if (/^\s*(?:ايه|اي)\s*(?:اللي|الي)\s*(?:اتغير|اتعمل|عملته|عملناه|حصل)|^\s*ملخص\s*(?:ال)?(?:جلسه|شغل|النهارده|اليوم)|^\s*سجل\s*(?:ال)?(?:شغل|اوامر)/.test(nq)) {
+    const day = new Date().setHours(0, 0, 0, 0), L = (S.set.log || []).filter(e => e.t >= day);
+    const hm = t => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const rows = [['الأوفست الموجود', `${S.objs.filter(o => o.ofs).length} خط`], ['النقط', String(S.points.length)], ['الأبعاد', String(S.objs.filter(o => o.t === 'dim').length)], ['أوامر النهارده', String(L.length)], ...L.slice(-12).reverse().map(e => [hm(e.t), e.q])];
+    showResult('🗒 ملخص الشغل', rows, [{ t: 'تمام', pri: true, fn: hideResult }]); return true;
+  }
+  // ---------- قسّم المسافة بين نقطتين لـ N ----------
+  m = nq.match(/(?:قسم|قسمه)\s*(?:ال)?(?:مسافه)?\s*بين\s*(?:ال)?(?:نقطه)?\s*([A-Za-z]{0,3}\d{1,6})\s*و\s*(?:ال)?(?:نقطه)?\s*([A-Za-z]{0,3}\d{1,6})\s*(?:ل|الى|إلى|على|لـ)\s*(\d+)\s*(?:اجزاء|جزء|قطع|اقسام|قسم|مرات)?/);
+  if (m) {
+    const A = findPointNo(m[1], zm.zone).list[0], B = findPointNo(m[2], zm.zone).list[0], N = +m[3]; if (!A || !B) { toast(`مش لاقي نقطة ${!A ? m[1] : m[2]}`); return true; } if (N < 2 || N > 200) { toast('عدد الأجزاء من 2 لـ 200'); return true; }
+    const list = []; for (let k = 1; k < N; k++) list.push({ x: A.x + (B.x - A.x) * k / N, y: A.y + (B.y - A.y) * k / N, id: `${m[1]}-${m[2]}/${k}` });
+    addPtsList(list, 'DIV', `قسمة ${N}`); showPtsTable(`📍 قسمة ${m[1]}←${m[2]} لـ ${N} أجزاء`, list, [['طول الجزء', fmt(Math.hypot(B.x - A.x, B.y - A.y) / N) + ' م']], { code: 'DIV', src: 'قسمة', file: 'split', added: true }); return true;
+  }
+  // ---------- نقطة على امتداد محور بعد النهاية/البداية ----------
+  m = nq.match(new RegExp(`نقط[هة]?\\s*(?:على|ع|في)?\\s*(?:امتداد|امتداده|مد)\\s*(?:ال)?(?:محور|اكس)\\s*([A-Za-z]|\\d{1,3})\\s*(?:بعد|عن)?\\s*(?:ال)?(نهايه|بدايه|طرف|الطرفين|الطرف)?\\s*(?:ب|بمقدار)?\\s*${NUM}${UNIT}`));
+  if (m) {
+    const RR = pickGrid([], zm.zone); if (RR.err) { axesErr(RR); return true; } const F = gridFams(RR.g, RR.a), nl = l => String(l).replace(/^0+(?=\d)/, '').toUpperCase();
+    const ax = F.lets.concat(F.nums).find(f => nl(f.lbl) === nl(m[1])); if (!ax) { toast(`مفيش محور ${m[1]}`); return true; }
+    const a = ax.a, L = Math.hypot(a.B.x - a.A.x, a.B.y - a.A.y) || 1, ux = (a.B.x - a.A.x) / L, uy = (a.B.y - a.A.y) / L, d = unit(m[3], m[4]), zid = zm.zone || villaName(RR.g, RR.a.x, RR.a.y), list = [];
+    const both = /طرفين/.test(m[2] || ''), start = /بدايه/.test(m[2] || '');
+    if (!start || both) list.push({ x: a.B.x + ux * d, y: a.B.y + uy * d, id: `${ax.lbl}ext2@${zid || ''}` });
+    if (start || both) list.push({ x: a.A.x - ux * d, y: a.A.y - uy * d, id: `${ax.lbl}ext1@${zid || ''}` });
+    addPtsList(list, 'EXT', 'امتداد'); showPtsTable(`📍 امتداد محور ${ax.lbl} ${fmt(d)} م${zTxt(zid, zm.zone ? zm.mem : 'scr')}`, list, [], { code: 'EXT', src: 'امتداد', file: 'ext', added: true }); return true;
+  }
+  // ---------- منسوب جماعي ----------
+  m = qq.match(new RegExp(`(?:سجل|خلي|ظبط|ضبط|حط|غير)?\\s*(?:ال)?(?:منسوب|ارتفاع)\\s*(?:ل)?كل\\s*(?:ال)?نقط\\s*(?:ال)?(اوفست|الاوفست|افست|الافست|المحاور|الرئيسيه|الرئيسية|كلها)?\\s*(?:=|يبقى|بقى|ب|الى|إلى)?\\s*(-?\\d+(?:\\.\\d+)?)`));
+  if (m) {
+    const w = m[1] || '', code = /افست|اوفست/.test(w) ? 'AXOFF' : /محاور|رئيس/.test(w) ? 'AXIS' : null, L = S.points.filter(p => !p.lock && (!code || p.code === code)); if (!L.length) { toast('مفيش نقط بالمواصفات دي'); return true; }
+    snapshot(); L.forEach(p => { p.z = parseFloat(m[2]); }); changed(); redraw(); say(`اتسجل منسوب ${m[2]} لـ ${L.length} نقطة`); return true;
+  }
+  // ---------- قفل / فك قفل النقط ----------
+  m = qq.match(/^\s*(?:(?:اقفل|قفل|اثبت|ثبت)|(?:افتح|فك|فتح|الغي\s*قفل|فك\s*قفل))\s*(?:ال)?(?:نقط|نقاط)\s*(?:ال)?(?:اللي)?\s*(?:من\s*(\d+)\s*(?:الى|إلى|ل|لحد)\s*(\d+))?\s*(?:كلها)?\s*$/);
+  if (m) {
+    const lock = /^\s*(?:اقفل|قفل|اثبت|ثبت)/.test(qq), L = m[1] ? inRange(+m[1], +m[2]) : S.points; if (!L.length) { toast('مفيش نقط'); return true; }
+    snapshot(); L.forEach(p => { if (lock) p.lock = true; else delete p.lock; }); changed(); redraw(); say(lock ? `اتقفلت ${L.length} نقطة — محدش يحركها أو يمسحها` : `اتفتحت ${L.length} نقطة`); return true;
+  }
+  // ---------- نقل نقط بإزاحة ثابتة ----------
+  m = qq.match(new RegExp(`(?:انقل|حرك|زحزح)\\s*(?:ال)?(?:نقط|نقاط)\\s*(?:من\\s*(\\d+)\\s*(?:الى|إلى|ل|لحد)\\s*(\\d+)|(?:ال)?(?:كلها|كل))?\\s*${NUM}${UNIT}\\s*${DIR}`));
+  if (m) {
+    const d = unit(m[3], m[4]), v = dirv(m[5]), L = (m[1] ? inRange(+m[1], +m[2]) : S.points).filter(p => !p.lock); if (!L.length) { toast('مفيش نقط تتحرك (أو كلها مقفولة)'); return true; }
+    snapshot(); L.forEach(p => { p.e += v[0] * d; p.n += v[1] * d; }); changed(); redraw(); say(`اتحركت ${L.length} نقطة ${m[3]} ${m[4] || 'م'} ${m[5]}`); return true;
+  }
+  // ---------- دوران نقط حول نقطة ----------
+  m = qq.match(new RegExp(`(?:دور|لف|ادور|دوّر|لفّ)\\s*(?:ال)?(?:نقط|نقاط)\\s*(?:من\\s*(\\d+)\\s*(?:الى|إلى|ل|لحد)\\s*(\\d+))?\\s*${NUM}\\s*(?:درجه|درجة|°)?\\s*(عكس\\s*(?:عقارب)?\\s*(?:الساعه|الساعة))?\\s*(?:حوالين|حول|على|عند)\\s*(?:ال)?(?:نقطه|نقطة)\\s*(?:رقم)?\\s*([A-Za-z0-9_-]+)`));
+  if (m) {
+    const piv = ptOf(m[5]); if (!piv) { toast(`مفيش نقطة ${m[5]}`); return true; } const ang = parseFloat(m[3]) * Math.PI / 180 * (m[4] ? 1 : -1), c = Math.cos(ang), s = Math.sin(ang);
+    const L = (m[1] ? inRange(+m[1], +m[2]) : S.points).filter(p => p !== piv && !p.lock); if (!L.length) { toast('مفيش نقط تتدور'); return true; }
+    snapshot(); L.forEach(p => { const dx = p.e - piv.e, dy = p.n - piv.n; p.e = piv.e + dx * c - dy * s; p.n = piv.n + dx * s + dy * c; }); changed(); redraw(); say(`اتدورت ${L.length} نقطة ${m[3]} درجة ${m[4] ? 'عكس عقارب الساعة' : 'مع عقارب الساعة'}`); return true;
+  }
+  // ---------- مرآة النقط حول محور ----------
+  m = qq.match(/(?:اعكس|مرايه|مراية|انعكاس)\s*(?:ال)?(?:نقط|نقاط)\s*(?:من\s*(\d+)\s*(?:الى|إلى|ل|لحد)\s*(\d+))?\s*(?:حوالين|حول|على|عند|ع)\s*(?:ال)?(?:محور|اكس)\s*([A-Za-z]|\d{1,3})/);
+  if (m) {
+    const RR = pickGrid([], zm.zone); if (RR.err) { axesErr(RR); return true; } const F = gridFams(RR.g, RR.a), nl = l => String(l).replace(/^0+(?=\d)/, '').toUpperCase();
+    const ax = F.lets.concat(F.nums).find(f => nl(f.lbl) === nl(m[3])); if (!ax) { toast(`مفيش محور ${m[3]}`); return true; }
+    const a = ax.a, L0 = Math.hypot(a.B.x - a.A.x, a.B.y - a.A.y) || 1, ux = (a.B.x - a.A.x) / L0, uy = (a.B.y - a.A.y) / L0;
+    const src = (m[1] ? inRange(+m[1], +m[2]) : S.points.filter(p => p.code !== 'MIR')); if (!src.length) { toast('مفيش نقط تتعكس'); return true; }
+    const list = src.map(p => { const dx = p.e - a.A.x, dy = p.n - a.A.y, t = dx * ux + dy * uy, fx = a.A.x + ux * t, fy = a.A.y + uy * t; return { x: 2 * fx - p.e, y: 2 * fy - p.n, id: String(p.id) + 'm' }; });
+    addPtsList(list, 'MIR', 'مرآة'); say(`اتعمل ${list.length} نقطة معكوسة حوالين محور ${ax.lbl}`); redraw(); return true;
+  }
   return false;
 }
 function askPre(q) {
+  if (askExec2(q)) return true;
   if (askExec(q)) return true;
   const nq = normCmd(q);
   { const mm = nq.match(/(?:مسافه|بعد|كام)\s*(?:ما\s*)?(?:بين|من)\s*(?:ال)?(?:نقطه)?\s*([A-Za-z]{0,3}\d{1,6})\s*(?:و|ل|لـ|لنقطه|الى|إلى)\s*(?:ال)?(?:نقطه)?\s*([A-Za-z]{0,3}\d{1,6})(?=\s|$)/);
@@ -3188,44 +3297,45 @@ function askPre(q) {
     if (mm) {
       const body = mm[1], nums = body.match(/\d+/g).map(Number), isRange = /(?:من|الي|الى|لحد|حتي|حتى|(?:^|\d)\s*ل\s*\d|\d\s*-\s*\d)/.test(body) && nums.length === 2;
       let ids = []; if (isRange) { const a = Math.min(...nums), b = Math.max(...nums); for (let k = a; k <= b && k - a < 5000; k++) ids.push(String(k)); } else ids = nums.map(String);
-      const del = [], miss = []; for (const id of ids) { const pt = S.ptMap.get(id); if (pt) del.push(pt); else if (!isRange) miss.push(id); }
-      if (!del.length) { toast(`مفيش نقط بالأرقام دي`); return true; }
+      const del = [], miss = []; for (const id of ids) { const pt = S.ptMap.get(id); if (pt && pt.lock) { miss.push(id + '🔒'); continue; } if (pt) del.push(pt); else if (!isRange) miss.push(id); }
+      if (!del.length) { say(`مفيش نقط بالأرقام دي`); return true; }
       snapshot(); const set = new Set(del); S.points = S.points.filter(p => !set.has(p)); for (const pt of del) S.ptMap.delete(String(pt.id)); reindex(); changed(); redraw();
-      toast(`اتمسحت ${del.length} نقطة` + (miss.length ? ` — مش موجود: ${miss.join('، ')}` : ''), 3500); return true;
+      say(`اتمسحت ${del.length} نقطة` + (miss.length ? ` — مش موجود: ${miss.join('، ')}` : ''), 3500); return true;
     } }
   // مسح نقطة برقم
   const m = q.trim().match(/^(?:امسح|مسح|احذف|حذف|شيل|الغي)\s*(?:ال)?(?:نقطه|نقطة|نقط)\s*(?:رقم)?\s*([A-Za-z0-9+\-\/@._]+)\s*$/);
-  if (m) { const id = m[1]; const pt = S.ptMap.get(id) || S.ptMap.get(id.toUpperCase()); if (!pt) { toast(`مفيش نقطة ${id}`); return true; } snapshot(); S.points = S.points.filter(p => p !== pt); S.ptMap.delete(String(pt.id)); reindex(); changed(); redraw(); toast(`اتمسحت نقطة ${id}`); return true; }
+  if (m) { const id = m[1]; const pt = S.ptMap.get(id) || S.ptMap.get(id.toUpperCase()); if (!pt) { say(`مفيش نقطة ${id}`); return true; } if (pt.lock) { say(`نقطة ${id} مقفولة — افتحها الأول`); return true; } snapshot(); S.points = S.points.filter(p => p !== pt); S.ptMap.delete(String(pt.id)); reindex(); changed(); redraw(); say(`اتمسحت نقطة ${id}`); return true; }
   const DIMW = '(?:ال)?(?:ابعاد|مقاسات|مقاس|ديمنشن|dimension|dims?|قياسات)';
   const c0 = parseCmd(q), z = c0.zone;
   const DEL = '(?:امسح|مسح|احذف|حذف|الغي|لغي|ازل|شيل)';
   // مسح الأوفست (الخطوط اللي اتعملت) — مش «تراجع عن آخر حاجة»
   if (new RegExp(`^\\s*${DEL}\\s*(?:كل)?\\s*(?:ال)?(?:خطوط\\s*)?(?:ا|او)فس[تي]ت?(?:\\s*(?:كله|بتاع|بتاعه)?)?(?:\\s*(?:في|ف)?\\s*(?:فيلا)?\\s*\\d{2,5})?\\s*$`).test(nq) || /^\s*(?:امسح|احذف|الغي|شيل)\s*(?:ال)?(?:اكسات|محاور)\s*(?:ال)?متافست[هة]?\s*$/.test(nq)) {
     const L = S.objs.filter(o => o.t === 'line' && o.ofs && (!z || String(o.ofs.z) === String(z)));
-    if (!L.length) { if (S.lastOff) { undo(); return true; } toast('مفيش أوفست متسجل أمسحه'); return true; }
-    snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); toast(`اتمسح ${L.length} خط أوفست`); return true;
+    if (!L.length) { if (S.lastOff) { undo(); return true; } say('مفيش أوفست متسجل أمسحه'); return true; }
+    snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); say(`اتمسح ${L.length} خط أوفست`); return true;
   }
   // مسح نقط الأوفست بس
   if (new RegExp(`^\\s*${DEL}\\s*(?:ال)?(?:نقط|نقاط)\\s*(?:ال)?(?:ا|او)فس[تي]ت?|^\\s*${DEL}\\s*(?:ال)?(?:نقط|نقاط)\\s*(?:ال)?متافست[هة]?`).test(nq)) {
-    const n = S.points.filter(p => p.code === 'AXOFF').length; if (!n) { toast('مفيش نقط أوفست'); return true; }
-    snapshot(); S.points = S.points.filter(p => p.code !== 'AXOFF'); reindex(); changed(); redraw(); toast(`اتمسح ${n} نقطة أوفست`); return true;
+    const n = S.points.filter(p => p.code === 'AXOFF').length; if (!n) { say('مفيش نقط أوفست'); return true; }
+    snapshot(); S.points = S.points.filter(p => p.code !== 'AXOFF'); reindex(); changed(); redraw(); say(`اتمسح ${n} نقطة أوفست`); return true;
   }
   // مسح كل النقط اللي على اللوحة: فوراً ومن غير ما يلمس أي حاجة تانية (فيه تراجع)
   if (/^\s*(?:امسح|مسح|احذف|حذف|شيل|الغي|ازل)\s*(?:كل)?\s*(?:ال)?(?:نقط|نقاط)\s*(?:(?:اللي|الي|الموجود[هة]?)\s*)?(?:(?:في|ف|على|ع)\s*(?:ال)?(?:لوحه|مشروع|شاشه|رسمه))?\s*(?:كلها|كلهم)?\s*(?:و\s*(?:ال)?(?:ارقامها|ارقامهم|ارقام|اسمائها|اسماءها|اسمائهم|ترقيمها|ترقيم|اسامي|اسماء))?\s*$/.test(nq)) {
-    const n = S.points.length; if (!n) { toast('مفيش نقط على اللوحة'); return true; }
-    snapshot(); S.points = []; S.ptMap.clear(); reindex(); changed(); redraw(); toast(`اتمسحت ${n} نقطة — «تراجع» يرجعهم`, 3500); return true;
+    const keep = S.points.filter(p => p.lock), n = S.points.length - keep.length; if (!S.points.length) { say('مفيش نقط على اللوحة'); return true; } if (!n) { say('كل النقط مقفولة — افتحها الأول'); return true; }
+    snapshot(); S.points = keep; S.ptMap.clear(); keep.forEach(p => S.ptMap.set(String(p.id), p)); reindex(); changed(); redraw(); say(`اتمسحت ${n} نقطة — «تراجع» يرجعهم`, 3500); return true;
   }
   // الأبعاد: إخفاء / إظهار / مسح
-  if (new RegExp(`^\\s*(?:اخفي|اخفى|اطفي|اقفل|شيل)\\s*${DIMW}\\s*$`, 'i').test(nq)) { S.show.dims = false; redraw(); toast('اتخفت الأبعاد'); return true; }
-  if (new RegExp(`^\\s*(?:اظهر|اظهرلي|ظهر|ظهرلي|ورجع|رجع|شغل|افتح|وريني|ورينا|ورني|ورينى)\\s*${DIMW}\\s*$`, 'i').test(nq)) { S.show.dims = true; redraw(); toast('اتظهرت الأبعاد'); return true; }
+  if (new RegExp(`^\\s*(?:اخفي|اخفى|اطفي|اقفل|شيل)\\s*${DIMW}\\s*$`, 'i').test(nq)) { S.show.dims = false; redraw(); say('اتخفت الأبعاد'); return true; }
+  if (new RegExp(`^\\s*(?:اظهر|اظهرلي|ظهر|ظهرلي|ورجع|رجع|شغل|افتح|وريني|ورينا|ورني|ورينى)\\s*${DIMW}\\s*$`, 'i').test(nq)) { S.show.dims = true; redraw(); say('اتظهرت الأبعاد'); return true; }
   if (new RegExp(`^\\s*(?:امسح|مسح|احذف|حذف|الغي)\\s*${DIMW}\\s*$`, 'i').test(nq)) {
-    const L = S.objs.filter(o => o.t === 'dim' && o.dax); if (!L.length) { toast('مفيش أبعاد محاور أمسحها'); return true; }
-    snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); toast(`اتمسح ${L.length} بُعد`); return true;
+    const L = S.objs.filter(o => o.t === 'dim' && o.dax); if (!L.length) { say('مفيش أبعاد محاور أمسحها'); return true; }
+    snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); say(`اتمسح ${L.length} بُعد`); return true;
   }
   return false;
 }
 function runAsk(q) {
   try { histPush(q); } catch (_) { }
+  try { noteQ(q); } catch (_) { }
   const nq = normCmd(q);
   if (!/(?<![\u0621-\u064A])(?:الا|ماعدا|غير)(?![\u0621-\u064A])/.test(nq) && (/(?:رجع|ارجع|رجعلي|اظهر|ظهر|ظهرلي|الغي|لغي)\s*(?:ال)?(?:فلتر|فلتره|اللوحه|كل الطبقات|الطبقات|كل حاجه|كله)/.test(nq) || /(?:شيل|الغي|لغي|امسح)\s*(?:ال)?(?:فلتر|فلتره)/.test(nq))) { layOn(); hideResult(); return; }
   if (askPre(q)) return;
@@ -3812,7 +3922,7 @@ function askMore(q) {
   const nq = normCmd(q);
   const nl = l => String(l).replace(/^0+(?=\d)/, '').toUpperCase();
   const c0 = parseCmd(q.replace(/(?:ال|ل|لل|ب)?(?:نقطه|نقطة|نقط|نقاط)\s*(?:رقم)?\s*[A-Za-z]{0,3}\s?\d{1,6}/gi, ' ')), zm = zoneMem(c0.zone);
-  const famFor = () => { const RR = pickGrid([], zm.zone); if (RR.err) { axesErr(RR); return null; } const F = gridFams(RR.g, RR.a); if (!F.lets.length || !F.nums.length) { toast('مفيش محاور كفاية'); return null; } return { RR, F, zid: zm.zone || villaName(RR.g, RR.a.x, RR.a.y) }; };
+  const famFor = () => { const RR = pickGrid([], zm.zone); if (RR.err) { axesErr(RR); return null; } const F = gridFams(RR.g, RR.a); if (!F.lets.length || !F.nums.length) { say('مفيش محاور كفاية'); return null; } return { RR, F, zid: zm.zone || villaName(RR.g, RR.a.x, RR.a.y) }; };
   const findAx = (F, l) => F.lets.concat(F.nums).find(f => nl(f.lbl) === nl(l));
   let m;
   // عدد النقط
@@ -3824,33 +3934,33 @@ function askMore(q) {
   if (/(?:ابعاد|مقاسات|مقاس|طول وعرض|محيط|طول و عرض)\s*(?:ال)?(?:فيلا|مبني|مبنى|بيت)/.test(nq) || /(?:ال)?(?:فيلا|مبني|مبنى)\s*(?:طولها|عرضها|محيطها)/.test(nq)) {
     const f = famFor(); if (!f) return true; const { F, zid } = f, d = (u, v) => Math.hypot(v.x - u.x, v.y - u.y);
     const L0 = axisX(F.lets[0].a, F.nums[0].a), L1 = axisX(F.lets[F.lets.length - 1].a, F.nums[0].a), N1 = axisX(F.lets[0].a, F.nums[F.nums.length - 1].a);
-    if (!L0 || !L1 || !N1) { toast('معرفتش أحسب الأبعاد'); return true; }
+    if (!L0 || !L1 || !N1) { say('معرفتش أحسب الأبعاد'); return true; }
     const w = d(L0, L1), h = d(L0, N1);
     showResult(`📐 أبعاد الفيلا${zTxt(zid, zm.zone ? zm.mem : 'scr')}`, [[`⁦${F.lets[0].lbl}←${F.lets[F.lets.length - 1].lbl}⁩`, fmt(w) + ' م'], [`⁦${F.nums[0].lbl}←${F.nums[F.nums.length - 1].lbl}⁩`, fmt(h) + ' م'], ['المحيط (بين المحاور)', fmt(2 * (w + h)) + ' م'], ['المساحة (بين المحاور)', fmt(w * h) + ' م²']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true;
   }
   // طول محور
   m = nq.match(/(?:كام\s*)?(?:طول|طوله)\s*(?:ال)?(?:محور|اكس)\s*([A-Za-z]|\d{1,3})(?:\s|$)/);
-  if (m) { const f = famFor(); if (!f) return true; const ax = findAx(f.F, m[1]); if (!ax) { toast(`مفيش محور ${m[1]} في المبنى ده`); return true; } showResult(`📏 طول محور ${ax.lbl}${zTxt(f.zid, zm.zone ? zm.mem : 'scr')}`, [['الطول', fmt(Math.hypot(ax.a.B.x - ax.a.A.x, ax.a.B.y - ax.a.A.y)) + ' م']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
+  if (m) { const f = famFor(); if (!f) return true; const ax = findAx(f.F, m[1]); if (!ax) { say(`مفيش محور ${m[1]} في المبنى ده`); return true; } showResult(`📏 طول محور ${ax.lbl}${zTxt(f.zid, zm.zone ? zm.mem : 'scr')}`, [['الطول', fmt(Math.hypot(ax.a.B.x - ax.a.A.x, ax.a.B.y - ax.a.A.y)) + ' م']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true; }
   // المسافة بين تقاطعين
   const I = [...nq.matchAll(/(?:^|\s)([A-Za-z])\s*(?:مع|-|\/)\s*(\d{1,3})(?=\s|$)/g)];
   if (I.length >= 2 && /(?:مسافه|بعد|كام|قيس)/.test(nq) && /بين|من/.test(nq)) {
     const f = famFor(); if (!f) return true; const P = I.slice(0, 2).map(x => { const a = findAx(f.F, x[1]), b = findAx(f.F, x[2]); return a && b ? axisX(a.a, b.a) : null; });
-    if (!P[0] || !P[1]) { toast('معرفتش ألاقي التقاطعين'); return true; }
+    if (!P[0] || !P[1]) { say('معرفتش ألاقي التقاطعين'); return true; }
     const dx = P[1].x - P[0].x, dy = P[1].y - P[0].y;
     showResult(`↔ ${I[0][1].toUpperCase()}-${I[0][2]} ← ${I[1][1].toUpperCase()}-${I[1][2]}${zTxt(f.zid, zm.zone ? zm.mem : 'scr')}`, [['المسافة', fmt(Math.hypot(dx, dy)) + ' م'], ['ΔE', fmt(dx)], ['ΔN', fmt(dy)]], [{ t: 'تمام', pri: true, fn: hideResult }]); return true;
   }
   // منتصف نقطتين / نقط كل X متر بين نقطتين
   const N2 = nq.match(/بين\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z]{0,3}\d{1,6})\s*و\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z]{0,3}\d{1,6})/);
   if (N2 && /(?:نص|منتصف|نصف)/.test(nq)) {
-    const A = findPointNo(N2[1], zm.zone).list[0], B = findPointNo(N2[2], zm.zone).list[0]; if (!A || !B) { toast(`مش لاقي نقطة ${!A ? N2[1] : N2[2]}`); return true; }
+    const A = findPointNo(N2[1], zm.zone).list[0], B = findPointNo(N2[2], zm.zone).list[0]; if (!A || !B) { say(`مش لاقي نقطة ${!A ? N2[1] : N2[2]}`); return true; }
     const p = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, id: `M${N2[1]}-${N2[2]}` }; addPtsList([p], 'MID', 'منتصف'); zoomToXY(p.x, p.y, Math.max(Math.hypot(B.x - A.x, B.y - A.y) * 1.5, 6));
     showResult('📍 منتصف نقطتين', [['النقطة', p.id], ['E', fmt(p.x)], ['N', fmt(p.y)]], [{ t: 'تمام', pri: true, fn: hideResult }]); return true;
   }
   const K = nq.match(/(?:كل|بعد)\s*(\d+(?:\.\d+)?)\s*(?:م|متر|سم)?\s*بين\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z]{0,3}\d{1,6})\s*و\s*(?:ال)?(?:نقطه|نقطة)?\s*([A-Za-z]{0,3}\d{1,6})/);
   if (K && /(?:نقط|نقاط|وقع|توقيع)/.test(nq)) {
     let step = parseFloat(K[1]); if (/سم/.test(nq.slice(nq.indexOf(K[1])))) step /= 100;
-    const A = findPointNo(K[2], zm.zone).list[0], B = findPointNo(K[3], zm.zone).list[0]; if (!A || !B) { toast(`مش لاقي نقطة ${!A ? K[2] : K[3]}`); return true; }
-    const D = Math.hypot(B.x - A.x, B.y - A.y); if (!(step > 0) || D < step * 0.999) { toast('المسافة أقصر من الخطوة'); return true; }
+    const A = findPointNo(K[2], zm.zone).list[0], B = findPointNo(K[3], zm.zone).list[0]; if (!A || !B) { say(`مش لاقي نقطة ${!A ? K[2] : K[3]}`); return true; }
+    const D = Math.hypot(B.x - A.x, B.y - A.y); if (!(step > 0) || D < step * 0.999) { say('المسافة أقصر من الخطوة'); return true; }
     const list = []; for (let k = 1; k * step < D - 0.005; k++) list.push({ x: A.x + (B.x - A.x) * k * step / D, y: A.y + (B.y - A.y) * k * step / D, id: `${K[2]}-${K[3]}/${k}` });
     addPtsList(list, 'DIV', `كل ${step} م`); showPtsTable(`📍 نقط كل ${step} م بين ${K[2]} و ${K[3]}`, list, [['المسافة الكلية', fmt(D) + ' م']], { code: 'DIV', src: 'تقسيم', file: 'div', added: true }); return true;
   }
@@ -4466,7 +4576,7 @@ async function stakeByIds(t) {
   if (t.rows.length) stakeTable(t); else stakeHead(t);
 }
 
-window.__masah = S; window.__T = { TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, askExtras, askSearch, zoneMem, gridIsects, offIsects, describePos, findPointNo, gridSquare, textSearch, fieldCheck, pickGrid, gridHits, filtReq, filtCompute, applyFilt, VQ, vqCompute, vqSurf, vqRun, vqOpen }; // للتشخيص
+window.__masah = S; window.__T = { askExec2, askPre, normCmd, TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, askExtras, askSearch, zoneMem, gridIsects, offIsects, describePos, findPointNo, gridSquare, textSearch, fieldCheck, pickGrid, gridHits, filtReq, filtCompute, applyFilt, VQ, vqCompute, vqSurf, vqRun, vqOpen }; // للتشخيص
 init();
 
 // ===== شريط المساعد الثابت =====
