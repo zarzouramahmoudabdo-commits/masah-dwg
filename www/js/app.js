@@ -384,6 +384,7 @@ function drawPoints() {
   ctx.font = `${lp}px sans-serif`; ctx.textBaseline = 'middle'; ctx.direction = 'ltr';
   const many = S.points.length > 3000 && S.view.s < 0.5;
   for (const p of S.points) {
+    if (S.hideCodes && S.hideCodes.has(p.code)) continue;
     const [x, y] = w2s(p.e, p.n);
     if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
     const sel = S.flash && S.flash === p.id;
@@ -423,7 +424,7 @@ function drawObj(o, color) {
     ctx.fillText(`${fmt(a)} م²`, x, y);
     if (S.set.feddan) { ctx.font = `${S.set.labelPx}px sans-serif`; ctx.fillText(U.areaUnits(a), x, y + S.set.labelPx + 3); }
     ctx.textAlign = 'start'; ctx.direction = 'ltr';
-  } else if (o.t === 'line' && S.show.lines) {
+  } else if (o.t === 'line' && S.show.lines && !(o.ofs && S.show.offs === false)) {
     const P = o.v.map(res); strokePts(P, o.closed); ctx.strokeStyle = !color && o.col ? (S._adj ? S._adj(o.col) : o.col) : lineC; ctx.lineWidth = o.col && !color ? 1.2 : lw; ctx.stroke();
   } else if (o.t === 'circle' && S.show.lines) {
     const c = res(o.c); const [x, y] = w2s(c.x, c.y); ctx.beginPath(); ctx.arc(x, y, Math.max(0.5, o.r * S.view.s), 0, U.PI2); ctx.strokeStyle = lineC; ctx.lineWidth = lw; ctx.stroke();
@@ -3019,6 +3020,12 @@ function normCmd(txt) {
     .replace(/(?<![ء-ي])(?:وقع|وقعلي|وقعلى|وقفلي|وقف|طلعلي|طلع لي|هاتلي|هات لي|جيبلي|جبلي|ورينى|ورني|ورنيلي)(?![ء-ي])/g, ' هات ')
     .replace(/(?<![ء-ي])ال(?=فيل[اهة])/g, '');
   s = s.replace(/(?<![ء-ي])(?:ال)?(?:اكساد|اكسز|اكسسات|اكساط|اكسيس)(?![ء-ي])/g, ' اكسات ')
+    .replace(/(?<![ء-ي])(?:مش|ما|مبقتش|مبقاش)\s*(?:عايز|عاوز|محتاج|عاوزه|عايزه|عايزين|عاوزين|محتاجه)(?:\s*اشوف)?(?![ء-ي])/g, ' اخفي ')
+    .replace(/(?<![ء-ي])(?:عايز|عاوز|عاوزه|عايزه|عايزين|عاوزين|نفسي|محتاج|ممكن|تقدر)\s*(?:ا)?(?:شوف|اشوف|اري|ارى)(?![ء-ي])/g, ' اظهر ')
+    .replace(/(?<![ء-ي])(?:ا)?(?:وريني|ورني|ورينا|اوريني)(?![ء-ي])/g, ' اظهر ')
+    .replace(/(?<![ء-ي])[وف]?(?:ت|ي|ن|ا)?(?:نضف|نظف|طير|فضي|امحي|امحى|ارمي|تخلص\s*من|اتخلص\s*من|خلص\s*على|خلص\s*من)(?:لي|لنا|ها|هم|ه|لها|لهم)?(?![ء-ي])/g, ' امسح ')
+    .replace(/(?<![ء-ي])[وف]?(?:ت|ي|ن|ا)?(?:خبي|استر|غطي)(?:لي|لنا|ها|هم|ه|لها|لهم)?(?![ء-ي])/g, ' اخفي ')
+    .replace(/(?<![ء-ي])[وف]?(?:ت|ي|ن|ا)?(?:حضر|جهز|سوي|ركب|كون|ولد|اعملي|عملي|اعملّي)(?:لي|لنا|ها|هم|ه|لها|لهم)?(?![ء-ي])/g, ' اعمل ')
     .replace(/(?<![ء-ي])(?:عاوزك|عايزك|عاوزينك|عايزينك|عاوزين|عايزين|عاوزه|عايزه|عاوز|عايز|ممكن|لو سمحت|من فضلك|يا ريت|ياريت|تقدر|ينفع|محتاجك|محتاج|ابغي|اريد|بدي|لو تكرمت|يا باشا|يا هندسه|يا برنس)(?![ء-ي])/g, ' ')
     .replace(/(?<![ء-ي])(?:ت|ي|ن)?(?:اوفسيت|افسيت|اوفست|افست)(?:لي|لى|لنا|ها|هم|له)?(?![ء-ي])/g, ' افست ')
     .replace(/(?<![ء-ي])[وف]?(?:ت|ي|ن)طلع(?:لي|لى|لنا|ها|هم|له|لها)?(?![ء-ي])/g, ' طلع ')
@@ -3183,7 +3190,7 @@ const say = (msg, ...r) => { toast(msg, ...r); try { speak(String(msg).replace(/
 const ACTW = /افست|اوفست|مزاح|ازاح|زحزح|نقط|نقاط|مقاس|ابعاد|حط|ضيف|حرك|انقل|ارسم|وصل|غير|خلي|امسح|فلتر|قسم|دور|اعكس|امتداد|منسوب|اقفل|افتح|هات|وقع/;
 function noteQ(q) {
   const nq = normCmd(q);
-  if (/^\s*(?:كرر|اعد|قالب|احفظ|شغل قالب|ايه|ملخص|قوالب|تراجع|اعاده)/.test(nq) || !ACTW.test(nq)) return;
+  if (/^\s*(?:كرر|اعد|قالب|احفظ|شغل قالب|ايه|ملخص|قوالب|تراجع|اعاده|غير|بدل|عدل|خلي|سمي|قارن|فيه|امسح|اخفي|اظهر|شيل|اقلب|اعكس|فلتر|الغي)/.test(nq) || !ACTW.test(nq)) return;
   S.lastExecQ = q; if (/افست|اوفست|مزاح|ازاح/.test(nq) && !/متافست|مافست/.test(nq)) S.lastOffQ = q;
   const L = S.set.log || []; L.push({ t: Date.now(), q: q.slice(0, 120) }); S.set.log = L.slice(-200); try { saveSet(); } catch (_) { }
 }
@@ -3286,7 +3293,133 @@ function askExec2(q) {
   }
   return false;
 }
+// ===== أوامر 3: إخفاء/إظهار موسّع، مسح انتقائي، كل الفلل، تعديل الأوفست، فحص النقط =====
+function allVillas() {
+  const D = S.D; if (!D) return []; if (D._villas) return D._villas;
+  const cand = [...new Set(D.texts.filter(t => /^\d{3,5}$/.test(String(t.s).trim()) && t.h >= 1.2).map(t => String(t.s).trim()))], out = [];
+  for (const n of cand) { try { const RR = pickGrid([], n); if (!RR.err && String(villaName(RR.g, RR.a.x, RR.a.y)) === n) out.push(n); } catch (_) { } }
+  return D._villas = out.sort((a, b) => a - b);
+}
+const ALLV = /(?:كل|جميع|كافه|سائر)\s*(?:ال)?(?:فلل|فيلات|فيلل|فلات|مباني|عمارات)|(?:ال)?(?:فلل|فيلات|فيلل|فلات)\s*(?:كلها|كلهم|جميعا)/;
+const CODEW = [[/(?:ال)?(?:رئيسي[هة]?|اساسي[هة]?|اصلي[هة]?|تقاطعات)/, 'AXIS'], [/(?:ال)?(?:افست|اوفست|متافست[هة]?)/, 'AXOFF'], [/(?:ال)?(?:معكوس[هة]?|مرايه|مراية)/, 'MIR'], [/(?:ال)?(?:قسمه|قسمة|مقسم[هة]?|مقسومه)/, 'DIV'], [/(?:ال)?(?:امتداد|ممتده|ممتدة)/, 'EXT']];
+const codeOf = s => { for (const [re, c] of CODEW) if (re.test(s)) return c; return null; };
+function dupPoints() {
+  const mp = new Map(); for (const p of S.points) { const k = Math.round(p.e * 100) + ',' + Math.round(p.n * 100); (mp.get(k) || mp.set(k, []).get(k)).push(p); }
+  return [...mp.values()].filter(g => g.length > 1);
+}
+function askBulk(q) {
+  const nq = normCmd(q), qq = q.replace(/[ً-ْ]/g, '').replace(/[أإآ]/g, 'ا');
+  const c0 = parseCmd(qq.replace(/(?:ال|ل|لل|ب)?(?:نقطه|نقطة|نقط|نقاط)\s*(?:رقم)?\s*[A-Za-z]{0,3}\s?\d{1,6}/gi, ' ')), zm = zoneMem(c0.zone);
+  const H = '(?:اخفي|اخفى|اطفي|اقفل|ازل|شيل)', Sh = '(?:اظهر|اظهرلي|ظهر|ظهرلي|ورجع|رجع|ورينا|وريني|ورني|افتح|شغل|اعرض|رجعلي)', DEL = '(?:امسح|مسح|احذف|حذف|شيل|الغي|ازل)';
+  let m;
+  // 1) إخفاء/إظهار خطوط الأوفست
+  if (new RegExp(`^\\s*${H}\\s*(?:كل)?\\s*(?:ال)?(?:خطوط\\s*)?(?:ا|او)فس[تي]ت?(?:\\s*كله)?\\s*$`).test(nq) || /^\s*اخفي\s*(?:ال)?(?:محاور|اكسات)\s*(?:ال)?متافست[هة]?\s*$/.test(nq)) { S.show.offs = false; redraw(); say('اتخفت خطوط الأوفست'); return true; }
+  if (new RegExp(`^\\s*${Sh}\\s*(?:كل)?\\s*(?:ال)?(?:خطوط\\s*)?(?:ا|او)فس[تي]ت?(?:\\s*كله)?\\s*$`).test(nq) || /^\s*اظهر\s*(?:ال)?(?:محاور|اكسات)\s*(?:ال)?متافست[هة]?\s*$/.test(nq)) { S.show.offs = true; redraw(); say('اتظهرت خطوط الأوفست'); return true; }
+  // 2) إخفاء/إظهار أسماء المحاور (الفقاعات)
+  const AXN = '(?:ال)?(?:اسماء|اسامي|اسم|حروف|ارقام|مسميات|بالونات|فقاقيع|فقاعات)\\s*(?:ال)?(?:محاور|اكسات|اكس)';
+  if (new RegExp(`^\\s*(?:${H}|الغي)\\s*(?:كل)?\\s*${AXN}\\s*$`).test(nq)) { const X = buildAxes(); let n = 0; for (const c of (X ? X.bub : [])) if (c.t && !c.t.fh) { c.t.fh = true; c.t.fhA = 1; n++; } redraw(); say(`اتخفت أسماء المحاور (${n})`); return true; }
+  if (new RegExp(`^\\s*${Sh}\\s*(?:كل)?\\s*${AXN}\\s*$`).test(nq)) { let n = 0; for (const t of S.D.texts) if (t.fhA) { t.fh = false; delete t.fhA; n++; } redraw(); say(`اتظهرت أسماء المحاور (${n})`); return true; }
+  // 3) إخفاء/إظهار نقط حسب النوع
+  m = nq.match(new RegExp(`^\\s*(${H}|${Sh})\\s*(?:كل)?\\s*(?:ال)?(?:نقط|نقاط)\\s*(?:ال)?(\\S+)\\s*$`));
+  if (m && codeOf(m[2])) { const c = codeOf(m[2]), hide = new RegExp(`^${H}$`).test(m[1]); S.hideCodes = S.hideCodes || new Set(); hide ? S.hideCodes.add(c) : S.hideCodes.delete(c); redraw(); say(hide ? `اتخفت النقط ${m[2]}` : `اتظهرت النقط ${m[2]}`); return true; }
+  // 4) اخفي الفيلات التانية = فلتر على فيلا واحدة
+  if (/(?:اخفي|شيل|ازل|امسح)\s*(?:ال)?(?:فلل|فيلات|فيلل)\s*(?:ال)?(?:تانيه|تانية|اخري|اخرى|الباقيه|الباقية|الباقي|الباقين|الي جنبها|اللي جنبها)/.test(nq) || /(?:سيب|خلي|ابقي|ابقى)\s*(?:بس)?\s*(?:ال)?فيلا\s*\d{2,5}\s*(?:بس|فقط)?\s*$/.test(nq)) { const z = c0.zone || zm.zone || villaName(...(() => { const RR = pickGrid([], null); return RR.err ? [null, 0, 0] : [RR.g, RR.a.x, RR.a.y]; })()); if (!z) { say('قول رقم الفيلا'); return true; } runAsk(`فلتر فيلا ${z}`); return true; }
+  // 5) كبّر/صغّر الأرقام
+  m = nq.match(/^\s*(كبر|كبرلي|كبري|زود|صغر|صغرلي|قلل|نقص)\s*(?:ال)?(?:ارقام|رقم|كتابه|خط|اسماء|لابل|الكلام)\s*(?:ال)?(?:نقط|نقاط|نقطه)?\s*(?:شويه|شوية|اكتر|اكثر|شويّه)?\s*$/);
+  if (m) { const up = /^(كبر|كبرلي|كبري|زود)/.test(m[1]); S.set.labelPx = Math.max(8, Math.min(40, Math.round((S.set.labelPx || 13) * (up ? 1.25 : 0.8)))); saveSet(); redraw(); say(`حجم الأرقام ${S.set.labelPx}`); return true; }
+  // 6/7) مسح نقط فيلا / نوع نقط
+  m = nq.match(new RegExp(`^\\s*${DEL}\\s*(?:كل)?\\s*(?:ال)?(?:نقط|نقاط)\\s*(?:ال)?(?:فيلا|فلا)\\s*(\\d{2,5})\\s*$`));
+  if (m) { const z = m[1], L = S.points.filter(p => !p.lock && new RegExp(`@${z}(?:_\\d+)?$`).test(String(p.id))); if (!L.length) { say(`مفيش نقط لفيلا ${z}`); return true; } snapshot(); const set = new Set(L); S.points = S.points.filter(p => !set.has(p)); reindex(); changed(); redraw(); say(`اتمسحت ${L.length} نقطة من فيلا ${z}`); return true; }
+  m = nq.match(new RegExp(`^\\s*${DEL}\\s*(?:كل)?\\s*(?:ال)?(?:نقط|نقاط)\\s*(?:ال)?(\\S+)\\s*$`));
+  if (m && codeOf(m[1]) && codeOf(m[1]) !== 'AXOFF') { const c = codeOf(m[1]), L = S.points.filter(p => !p.lock && p.code === c); if (!L.length) { say('مفيش نقط من النوع ده'); return true; } snapshot(); const set = new Set(L); S.points = S.points.filter(p => !set.has(p)); reindex(); changed(); redraw(); say(`اتمسحت ${L.length} نقطة (${m[1]})`); return true; }
+  // 8) مسح أبعاد الأوفست / العادية بس
+  if (new RegExp(`^\\s*${DEL}\\s*(?:ال)?(?:ابعاد|مقاسات|مقاس)\\s*(?:ال)?(?:محاور|اكسات)?\\s*(?:ال)?(?:افست|اوفست|متافست[هة]?)\\s*(?:بس)?\\s*$`).test(nq)) { const L = S.objs.filter(o => o.t === 'dim' && o.dof); if (!L.length) { say('مفيش أبعاد أوفست'); return true; } snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); say(`اتمسح ${L.length} بُعد أوفست`); return true; }
+  if (new RegExp(`^\\s*${DEL}\\s*(?:ال)?(?:ابعاد|مقاسات|مقاس)\\s*(?:ال)?(?:محاور|اكسات)?\\s*(?:ال)?(?:عاديه|عادية|اصليه|اصلية|الاصل)\\s*(?:بس)?\\s*$`).test(nq)) { const L = S.objs.filter(o => o.t === 'dim' && o.dax && !o.dof); if (!L.length) { say('مفيش أبعاد عادية'); return true; } snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); say(`اتمسح ${L.length} بُعد`); return true; }
+  // 9/10/11) على كل الفلل
+  if (ALLV.test(nq)) {
+    const V = allVillas(); if (!V.length) { say('مش لاقي فلل في اللوحة'); return true; } if (V.length > 400) { say('عدد الفلل كبير'); return true; }
+    if (/افست|اوفست|مزاح|ازاح|زحزح/.test(nq) && !/متافست/.test(nq)) { const base = stripZone(q.replace(new RegExp(ALLV.source, 'g'), ' ')), go = () => { hideResult(); let n = 0; for (const z of V) { try { runAsk(`${base} في فيلا ${z}`); n++; } catch (_) { } } hideResult(); say(`اتنفذ الأوفست على ${n} فيلا — «تراجع» بيرجع فيلا فيلا`, 4000); };
+      if (V.length > 12) showResult('⚠ أوفست على كل الفلل', [['عدد الفلل', String(V.length)], ['الأمر', base], ['تنبيه', 'ممكن ياخد شوية وقت']], [{ t: '✔ نفذ', pri: true, fn: go }, { t: 'لأ', fn: hideResult }]); else go(); return true; }
+    if (/(?:مقاس|ابعاد|ديمنشن|قياسات)/.test(nq)) { const off = /متافست/.test(nq); let n = 0; for (const z of V) { try { dimAxes({ zone: z, mem: false }, off); n++; } catch (_) { } } say(`اترسمت أبعاد ${n} فيلا`, 3500); return true; }
+    if (/(?:جدول|كشف|توقيع|نقط|تقاطع|sdr)/i.test(nq)) {
+      const list = [], miss = []; for (const z of V) { const RR = pickGrid([], z); if (RR.err) { miss.push(z); continue; } for (const p of gridIsects(RR, z)) list.push(p); }
+      if (!list.length) { say('مفيش تقاطعات'); return true; }
+      showPtsTable(`🧾 نقط كل الفلل (${V.length})`, list, miss.length ? [['مش لاقي', miss.join(' ')]] : [], { code: 'AXIS', src: 'تقاطعات محاور', file: 'stake_all', sdr: WANT_SDR.test(nq) }); return true;
+    }
+  }
+  // 12) غيّر مقاس الأوفست
+  m = qq.match(/(?:غير|بدل|عدل|خلي|خلى|اظبط|ظبط)\s*(?:ال)?(?:مقاس|مسافه|بعد|قيمه|قيمة)?\s*(?:ال)?(?:افست|اوفست|اوفسيت|الاوفسيت)\s*(?:من\s*[\d.]+\s*(?:سم|متر|م|مم)?\s*)?(?:ل|الى|إلى|ب|لـ|يبقي|يبقى|بقي|بقى)\s*(نص|نصف|ربع|\d+(?:\.\d+)?)\s*(سم|متر|م|مم)?/);
+  if (m && S.lastOffQ) {
+    const nv = m[1] === 'نص' || m[1] === 'نصف' ? '0.5 متر' : m[1] === 'ربع' ? '0.25 متر' : `${m[1]} ${m[2] || 'م'}`, zz = c0.zone || zm.zone || (S.objs.slice().reverse().find(o => o.ofs) || {}).ofs?.z;
+    const text = S.lastOffQ.replace(/(\d+(?:\.\d+)?)\s*(?:سم|متر|م\b|مم)|(?:نص|نصف|ربع)\s*متر|(?<![ء-ي])متر(?![ء-ي])/, nv);
+    const old = S.objs.filter(o => o.ofs && (!zz || String(o.ofs.z) === String(zz))); if (old.length) { snapshot(); const set = new Set(old); S.objs = S.objs.filter(o => !set.has(o)); S.points = S.points.filter(p => p.code !== 'AXOFF'); reindex(); }
+    runAsk(zz && !/\b\d{3,5}\b/.test(text) ? `${text} في فيلا ${zz}` : text); say(`اتعدل الأوفست لـ ${nv}`); return true;
+  }
+  // 13) بدّل اتجاه الأوفست الموجود (يعكس الخطوط حوالين المحاور، ويعيد النقط لو كانت موجودة)
+  if (/(?:بدل|اقلب|اعكس|غير|بدلي)\s*(?:ال)?(?:اتجاه|ناحيه|جهه|جهة)\s*(?:ال)?(?:افست|اوفست|متافست)/.test(nq) || /^\s*(?:اقلب|اعكس|بدل)\s*(?:ال)?(?:افست|اوفست)\s*$/.test(nq)) {
+    const L0 = S.objs.filter(o => o.t === 'line' && o.ofs); if (!L0.length) { say('مفيش أوفست متسجل أقلبه'); return true; }
+    const zz = zm.zone && L0.some(o => String(o.ofs.z) === String(zm.zone)) ? zm.zone : L0[L0.length - 1].ofs.z, mine = L0.filter(o => String(o.ofs.z) === String(zz));
+    const RR = pickGrid([mine[0].ofs.lbl], zz || null); if (RR.err) { axesErr(RR); return true; }
+    const FF = gridFams(RR.g, RR.a), fam = new Map(FF.lets.concat(FF.nums).map(f => [f.lbl, f.a])), hadPts = S.points.some(p => p.code === 'AXOFF');
+    snapshot(); const made = [];
+    for (const o of mine) { const a = fam.get(o.ofs.lbl); if (!a) continue; const u = axU(a);
+      o.v = o.v.map(q => { const t = (q.x - a.A.x) * u.ux + (q.y - a.A.y) * u.uy, fx = a.A.x + u.ux * t, fy = a.A.y + u.uy * t; return { ...q, x: 2 * fx - q.x, y: 2 * fy - q.y }; });
+      const sgn = ((o.v[0].x - a.A.x) * u.nx + (o.v[0].y - a.A.y) * u.ny) >= 0 ? 1 : -1; made.push({ e: { lbl: o.ofs.lbl, off: { v: o.ofs.v } }, a, o, sg: [sgn], i: 0 }); }
+    if (hadPts && made.length) { S.points = S.points.filter(p => p.code !== 'AXOFF'); reindex(); const list = offIsects(made, RR, zz); addPtsList(list, 'AXOFF', 'أوفست محاور'); }
+    changed(); redraw(); say(`اتعكس اتجاه الأوفست (${mine.length} خط)${hadPts ? ' والنقط اتحدثت' : ''}`); return true;
+  }
+  // 14) سمّي نقط الفيلا ببادئة
+  m = qq.match(/(?:سمي|سمى|غير\s*اسم|غير\s*اسماء|رقم)\s*(?:ال)?(?:نقط|نقاط)\s*(?:ال)?(?:فيلا\s*(\d{2,5}))?\s*(?:ببادئ[هة]|بحرف|بادئ[هة]|ب)\s*([A-Za-z]{1,4})\s*$/);
+  if (m) {
+    const z = m[1] || c0.zone || zm.zone; const L = S.points.filter(p => !p.lock && (!z || new RegExp(`@${z}(?:_\\d+)?$`).test(String(p.id)))); if (!L.length) { say('مفيش نقط أسميها'); return true; }
+    snapshot(); let k = 1; const names = L.map(() => { let id; do { id = m[2].toUpperCase() + k++; } while (S.ptMap.has(id) && !L.some(p => String(p.id) === id)); return id; });
+    S.ptMap.clear(); L.forEach((p, i) => { p.id = names[i]; }); reindex(); changed(); redraw(); say(`اتسمت ${L.length} نقطة ${names[0]} … ${names[names.length - 1]}`); return true;
+  }
+  // 15) قارن نقطة بالتصميم
+  m = qq.match(/(?:قارن|قارنلي|فرق|الفرق)\s*(?:ال)?(?:نقطه|نقطة)\s*(?:رقم)?\s*([A-Za-z0-9_@+\-\/]+)\s*(?:ب|مع|عن)?\s*(?:ال)?تصميم/);
+  if (m) {
+    const P = S.ptMap.get(m[1]); if (!P) { say(`مفيش نقطة ${m[1]}`); return true; }
+    let best = null; for (const Q of S.points) { if (Q === P || !['AXIS', 'AXOFF', 'DIV', 'EXT', 'MIR'].includes(Q.code)) continue; const d = Math.hypot(Q.e - P.e, Q.n - P.n); if (!best || d < best.d) best = { Q, d }; }
+    if (!best || best.d > 5) { say('مفيش نقطة تصميم قريبة (أقل من 5 م)'); return true; }
+    const dE = P.e - best.Q.e, dN = P.n - best.Q.n; S.flash = P.id; zoomToXY(P.e, P.n, 6);
+    showResult(`⚖ نقطة ${P.id} مقابل التصميم`, [['أقرب نقطة تصميم', String(best.Q.id)], ['ΔE', fmt(dE)], ['ΔN', fmt(dN)], ['الفرق', fmt(best.d * 100) + ' سم'], ['الحالة', best.d <= (S.set.tol || 0.05) ? '✓ في التولرانس' : '✗ برّه التولرانس']], [{ t: 'تمام', pri: true, fn: hideResult }]); return true;
+  }
+  // 16) نقط متكررة
+  if (/(?:فيه|في|عندي|ايه|اي)?\s*(?:ال)?نقط\s*(?:ال)?(?:متكرره|متكررة|مكرره|مكررة|فوق بعض|على بعض|ورا بعض|مدبله|مزدوجه|ازدواج)|(?:ال)?(?:مكرر|متكرر)\s*(?:ال)?نقط|(?:ابحث|دور|شوف|فحص|اكشف)\s*(?:على|عن)?\s*(?:ال)?(?:نقط)?\s*(?:ال)?(?:متكرره|مكرره|مكرر)/.test(nq)) {
+    const G = dupPoints(); if (!G.length) { say('مفيش نقط متكررة ✓'); return true; }
+    showResult('🔁 نقط متكررة', [['عدد المجموعات', String(G.length)], ...G.slice(0, 12).map(g => [g.map(p => p.id).join(' = '), fmt(g[0].e) + ' , ' + fmt(g[0].n)])],
+      [{ t: '🗑 امسح المكرر (سيب الأولى)', pri: true, fn: () => { snapshot(); const del = new Set(G.flatMap(g => g.slice(1).filter(p => !p.lock))); S.points = S.points.filter(p => !del.has(p)); reindex(); changed(); redraw(); hideResult(); say(`اتمسح ${del.size} نقطة مكررة`); } }, { t: 'تمام', fn: hideResult }]); return true;
+  }
+  // 17) نقط بعيدة / شاذة
+  if (/(?:فيه|في|عندي|ايه|اي)?\s*نقط\s*(?:ال)?(?:بعيده|بعيدة|شاذه|شاذة|غلط|بره|برا|بعيد)|(?:ال)?نقط\s*(?:ال)?(?:بعيده|بعيدة|الشاذه|الشاذة)|(?:دور|اكشف|فحص|شوف)\s*(?:على|عن)?\s*(?:ال)?نقط\s*(?:ال)?(?:بعيده|شاذه|غلط)/.test(nq)) {
+    const P = S.points; if (P.length < 4) { say('النقط قليلة للفحص'); return true; }
+    const med = a => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; }, mx = med(P.map(p => p.e)), my = med(P.map(p => p.n)), ds = P.map(p => Math.hypot(p.e - mx, p.n - my)), lim = Math.max(med(ds) * 4, 100), far = P.filter((p, i) => ds[i] > lim);
+    if (!far.length) { say('كل النقط متجمعة — مفيش نقط بعيدة ✓'); return true; }
+    showResult('📡 نقط بعيدة عن باقي النقط', [['الحد', fmt(lim) + ' م'], ...far.slice(0, 12).map(p => [String(p.id), fmt(Math.hypot(p.e - mx, p.n - my)) + ' م'])], [{ t: 'روح لأول نقطة', pri: true, fn: () => { S.flash = far[0].id; zoomToXY(far[0].e, far[0].n, 20); hideResult(); } }, { t: 'تمام', fn: hideResult }]); return true;
+  }
+  return false;
+}
+// ===== فهم دلالي: الفعل + الموضوع بأي ترتيب أو صيغة =====
+let _semBusy = false;
+function semanticCanon(nq) {
+  if (/\d/.test(nq) || nq.split(/\s+/).filter(Boolean).length > 9) return null;
+  const has = re => re.test(nq);
+  const DEL = has(/(?:^|\s)(?:امسح|مسح|احذف|حذف|ازل|ازيل|ازاله|مسحها|امسحها|احذفها)(?:ها|هم|ه)?(?=\s|$)/), HID = has(/(?:^|\s)(?:اخفي|اخفى|اخفيها|اخفيهم|اطفي|اطفيها|شيل|شيلها|شيلهم|اقفل|اقفلها)(?:ها|هم|ه)?(?=\s|$)/),
+    SHO = has(/(?:^|\s)(?:اظهر|اظهرها|اظهرلي|ظهر|ظهرها|ظهرلي|اعرض|اعرضها|رجع|رجعها|رجعلي|افتح|شغل|شغلها)(?:ها|هم|ه)?(?=\s|$)/), MAK = has(/(?:^|\s)(?:اعمل|ضيف|اضف|ارسم|حط|طلع|هات|سجل|ولد|انشئ)(?:ها|هم|ه|لي)?(?=\s|$)/);
+  const DIM = has(/ابعاد|مقاس|ديمنشن|dimension|قياسات/i), OFS = has(/(?:ا|او)فس[تي]|متافست|مزاح/), PNUM = has(/(?:رقم|ارقام|اسماء|اسامي|ترقيم)\s*(?:ال)?(?:نقط|نقاط|نقطه)/), PTS = has(/نقط|نقاط|نقطه/), AXN = has(/(?:اسماء|اسامي|حروف|بالونات|فقاقيع)\s*(?:ال)?(?:محاور|اكسات|اكس)/), AX = has(/محاور|محور|اكسات|اكس/);
+  const verb = DEL ? 'امسح' : HID ? 'اخفي' : SHO ? 'اظهر' : null;
+  if (verb && PNUM) return verb === 'امسح' ? 'اخفي رقم النقطة' : `${verb} رقم النقطة`;
+  if (verb && AXN) return verb === 'امسح' ? 'اخفي اسماء المحاور' : `${verb} اسماء المحاور`;
+  if (verb && DIM && !OFS) return `${verb} الابعاد`;
+  if (verb && DIM && OFS) return verb === 'امسح' ? 'امسح ابعاد الاوفست' : null;
+  if (verb && OFS && PTS) return `${verb} نقط الاوفست`;
+  if (verb && OFS && !PTS && !DIM) return `${verb} الاوفست`;
+  if (!verb && MAK && DIM && (AX || !PTS)) return OFS ? 'اعمل مقاس للاكسات المتافسته' : 'اعمل مقاس لكل الاكسات';
+  return null;
+}
 function askPre(q) {
+  if (askBulk(q)) return true;
+  { const nq0 = normCmd(q), mz = nq0.match(/^\s*(?:اظهر|اعرض|ركز|زووم|وديني|روح|ودينى)\s*(?:على|ل|لـ|ع)?\s*(?:ال)?(?:فيلا|مبني|مبنى)?\s*(\d{3,5})\s*$/); if (mz) { villaZoom(mz[1]); return true; } }
   if (askExec2(q)) return true;
   if (askExec(q)) return true;
   const nq = normCmd(q);
@@ -3344,6 +3477,7 @@ function askPre(q) {
     const L = S.objs.filter(o => o.t === 'dim' && o.dax); if (!L.length) { say('مفيش أبعاد محاور أمسحها'); return true; }
     snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); say(`اتمسح ${L.length} بُعد`); return true;
   }
+  if (!_semBusy) { const c = semanticCanon(nq); if (c && c !== nq.trim()) { _semBusy = true; try { if (askPre(c)) return true; } finally { _semBusy = false; } } }
   return false;
 }
 function runAsk(q) {
@@ -3914,7 +4048,7 @@ function dimAxes(zm, useOff) {
   const pushDim = (P, Q, mag) => {
     const vx = Q.x - P.x, vy = Q.y - P.y, L = Math.hypot(vx, vy); if (L < 1e-6) return;
     const nx = -vy / L, ny = vx / L, mx = (P.x + Q.x) / 2 - C.x, my = (P.y + Q.y) / 2 - C.y, sg = (mx * nx + my * ny) >= 0 ? 1 : -1;
-    S.objs.push({ t: 'dim', dax: 1, a: { x: P.x, y: P.y }, b: { x: Q.x, y: Q.y }, off: sg * mag }); n++;
+    S.objs.push({ t: 'dim', dax: 1, dof: useOff ? 1 : 0, a: { x: P.x, y: P.y }, b: { x: Q.x, y: Q.y }, off: sg * mag }); n++;
   };
   const run = (fam, ref, ttl) => {
     const P = fam.map(f => ({ l: f.lbl + (useOff && offL.some(q => q.ofs.lbl === f.lbl) ? '′' : ''), p: axisXo(f, ref) })).filter(o => o.p); if (P.length < 2) return;
@@ -4589,7 +4723,7 @@ async function stakeByIds(t) {
   if (t.rows.length) stakeTable(t); else stakeHead(t);
 }
 
-window.__masah = S; window.__T = { askExec2, askPre, normCmd, TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, askExtras, askSearch, zoneMem, gridIsects, offIsects, describePos, findPointNo, gridSquare, textSearch, fieldCheck, pickGrid, gridHits, filtReq, filtCompute, applyFilt, VQ, vqCompute, vqSurf, vqRun, vqOpen }; // للتشخيص
+window.__masah = S; window.__T = { allVillas, askExec2, askPre, normCmd, TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, askExtras, askSearch, zoneMem, gridIsects, offIsects, describePos, findPointNo, gridSquare, textSearch, fieldCheck, pickGrid, gridHits, filtReq, filtCompute, applyFilt, VQ, vqCompute, vqSurf, vqRun, vqOpen }; // للتشخيص
 init();
 
 // ===== شريط المساعد الثابت =====
