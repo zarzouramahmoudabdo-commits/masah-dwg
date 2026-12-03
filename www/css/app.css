@@ -208,3 +208,10 @@ html.light #favs .fv{background:rgba(255,255,255,.95)}
 #result{z-index:8}
 
 .cat{touch-action:manipulation}
+
+#result h4{display:flex;align-items:center;gap:8px}
+#result .rx{order:2;margin-inline-start:auto;width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#ffffff14;color:var(--mut);font-size:13px;cursor:pointer}
+#topTools button.dis{opacity:.32}
+#cats{gap:0}
+.cat{flex:1 1 0;min-width:0;padding:5px 2px;font-size:10.5px;white-space:nowrap}
+.cat b{font-size:20px}

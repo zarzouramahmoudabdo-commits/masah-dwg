@@ -109,10 +109,10 @@ function menu(title, items) {
 
 function showResult(title, rows, btns = []) {
   const r = $('#result');
-  r.innerHTML = `<h4>${title}</h4><table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><div class="rb">${btns.map((b, i) => `<button class="btn sm ${b.pri ? 'pri' : ''}" data-i="${i}">${b.t}</button>`).join('')}<button class="btn sm" data-copy>نسخ</button><button class="btn sm" data-x>إغلاق</button></div>`;
+  r.innerHTML = `<h4><span class="rx" data-x>✕</span>${title}</h4><table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><div class="rb">${btns.map((b, i) => `<button class="btn sm ${b.pri ? 'pri' : ''}" data-i="${i}">${b.t}</button>`).join('')}<button class="btn sm" data-copy>نسخ</button></div>`;
   r.hidden = false;
   r.querySelectorAll('[data-i]').forEach(b => b.onclick = () => btns[+b.dataset.i].fn());
-  r.querySelector('[data-x]').onclick = hideResult;
+  r.querySelectorAll('[data-x]').forEach(x => x.onclick = hideResult);
   r.querySelector('[data-copy]').onclick = () => {
     const txt = title + '\n' + rows.map(([a, b]) => a + ': ' + String(b).replace(/<[^>]+>/g, '')).join('\n');
     navigator.clipboard?.writeText(txt).then(() => toast('تم النسخ')).catch(() => toast('تعذر النسخ'));
@@ -180,17 +180,37 @@ function addPoint(p) {
   const q = { id, n: +p.n, e: +p.e, z: +(p.z || 0), code: p.code || '', src: p.src || 'user' };
   S.points.push(q); S.ptMap.set(id, q); return q;
 }
+// حالة العرض (فلتر/إخفاء/طبقات) داخل التراجع: زرار الرجوع يرجّع أي حاجة اتعملت
+function viewState() {
+  const D = S.D;
+  return { filt: S.filt || null, show: { ...S.show }, hc: [...(S.hideCodes || [])], lay: D ? D.layers.map(l => (l.visible ? 1 : 0)) : null,
+    set: { showIds: S.set.showIds, showZ: S.set.showZ, showCode: S.set.showCode }, fhA: D ? D.texts.reduce((a, t, i) => (t.fhA ? (a.push(i), a) : a), []) : [] };
+}
+const viewSig = v => JSON.stringify(v);
+function restoreView(v) {
+  if (!v) return; const D = S.D;
+  if (D && (v.filt || null) !== (S.filt || null)) { clearFilt(); if (v.filt) { try { applyFilt(v.filt, true); } catch (_) { } } }
+  S.show = { ...S.show, ...v.show }; S.hideCodes = new Set(v.hc || []); Object.assign(S.set, v.set || {});
+  if (D) {
+    if (v.lay) D.layers.forEach((l, i) => { if (v.lay[i] != null) l.visible = !!v.lay[i]; });
+    const A = new Set(v.fhA || []); D.texts.forEach((t, i) => { if (t.fhA && !A.has(i)) { t.fh = false; delete t.fhA; } else if (A.has(i)) { t.fh = true; t.fhA = true; } });
+  }
+  try { syncShowUI && syncShowUI(); } catch (_) { }
+}
+function syncUndo() { try { const u = document.querySelector('#topTools [data-act=undo]'), r = document.querySelector('#topTools [data-act=redo]'); if (u) u.classList.toggle('dis', !S.undo.length); if (r) r.classList.toggle('dis', !S.redo.length); } catch (_) { } }
+const stateJS = (v) => JSON.stringify({ p: S.points, o: S.objs, g: S.gone || [], v: v || viewState() });
 function snapshot() {
-  const js = JSON.stringify({ p: S.points, o: S.objs, g: S.gone || [] }); S.undo.push(js);
+  const js = stateJS(); S.undo.push(js);
   const cap = Math.max(8, Math.min(80, Math.floor(40e6 / (js.length * 2 + 1))));
   while (S.undo.length > cap) S.undo.shift();
-  S.redo.length = 0;
+  S.redo.length = 0; syncUndo();
 }
-function restore(js) { const o = JSON.parse(js); S.points = o.p; S.objs = o.o; S.gone = o.g || []; applyGone(); reindex(); changed(false); }
-function undo() { if (!S.undo.length) return toast('لا يوجد ما يمكن التراجع عنه'); S.redo.push(JSON.stringify({ p: S.points, o: S.objs, g: S.gone || [] })); restore(S.undo.pop()); toast('تم التراجع'); }
-function redoF() { if (!S.redo.length) return toast('لا يوجد'); S.undo.push(JSON.stringify({ p: S.points, o: S.objs, g: S.gone || [] })); restore(S.redo.pop()); toast('تمت الإعادة'); }
+function restore(js) { const o = JSON.parse(js); S.points = o.p; S.objs = o.o; S.gone = o.g || []; applyGone(); reindex(); restoreView(o.v); changed(false); redraw(); syncUndo(); }
+function undo() { if (!S.undo.length) return toast('لا يوجد ما يمكن التراجع عنه'); S.redo.push(stateJS()); restore(S.undo.pop()); toast('تم التراجع'); }
+function redoF() { if (!S.redo.length) return toast('لا يوجد'); S.undo.push(stateJS()); restore(S.redo.pop()); toast('تمت الإعادة'); }
 function changed(snap = true) {
-  updateEmpty(); redraw();
+  S.hover = null; S.flash = null; BUF.ok = false; clearTimeout(S._ft); S._fast = false;
+  updateEmpty(); redraw(); syncUndo();
   saveProjectSoon();
 }
 function updateEmpty() { $('#empty').style.display = (S.D || S.points.length || S.objs.length || (typeof VQ !== 'undefined' && VQ.map)) ? 'none' : 'flex'; }
@@ -256,6 +276,9 @@ function segX(A, B, C, D) {
 // ================= الرسم =================
 function render() {
   dirty = false;
+  try { render1(); } catch (e) { console.warn('render', e); needBase = true; ctx = cv.getContext('2d'); }
+}
+function render1() {
   if (S._pp) { const [px, py] = S._pp; S._pp = null; S.hover = pickAt(px, py); showCoords(S.hover); }
   const V = S.view, light = S.set.light;
   const main = ctx;
@@ -3021,8 +3044,9 @@ function normCmd(txt) {
     .replace(/(?<![ء-ي])ال(?=فيل[اهة])/g, '');
   s = s.replace(/(?<![ء-ي])(?:ال)?(?:اكساد|اكسز|اكسسات|اكساط|اكسيس)(?![ء-ي])/g, ' اكسات ')
   s = s.replace(/(?<![ء-ي])(?:ال)?(?:اجساد|اجسام|اكسب|اكسبات)(?![ء-ي])/g, ' اكسات ')
-    .replace(/(?<![ء-ي])(?:افسد|افصت|اوفسد|افسط|اوفسط|اوفص|افصد|لافست|لقيت|القيت|لفست|الفست|اكست|اكسط|اكسد)(?=\s+(?:(?:كل|جميع)\s+)?(?:ال)?\s*(?:اكس|محاور|محور|محاوير|فيل|\d|[A-Za-z]))/g, ' افست ')
+    .replace(/(?<![ء-ي])(?:افتست|افتس|افتسط|افسيت|افسد|افصت|اوفسد|افسط|اوفسط|اوفص|افصد|لافست|لقيت|القيت|لفست|الفست|اكست|اكسط|اكسد)(?=\s+(?:(?:كل|جميع)\s+)?(?:ال)?\s*(?:اكس|محاور|محور|محاوير|فيل|\d|[A-Za-z]))/g, ' افست ')
     .replace(/(?<![ء-ي])(?:لجوه|لجواه|لجوا|لجو|جوه|جوا)(?![ء-ي])/g, ' لداخل ')
+    .replace(/(?<![ء-ي])(?:لبره|لبرا|لبرو|لبر|لبرة|بره|برا|برة|لبراا|للبره|للبرا)(?![ء-ي])/g, ' لخارج ')
     .replace(/(?<![ء-ي])(?:مش|ما|مبقتش|مبقاش)\s*(?:عايز|عاوز|محتاج|عاوزه|عايزه|عايزين|عاوزين|محتاجه)(?:\s*اشوف)?(?![ء-ي])/g, ' اخفي ')
     .replace(/(?<![ء-ي])(?:عايز|عاوز|عاوزه|عايزه|عايزين|عاوزين|نفسي|محتاج|ممكن|تقدر)\s*(?:ا)?(?:شوف|اشوف|اري|ارى)(?![ء-ي])/g, ' اظهر ')
     .replace(/(?<![ء-ي])(?:ا)?(?:وريني|ورني|ورينا|اوريني)(?![ء-ي])/g, ' اظهر ')
@@ -3515,7 +3539,8 @@ const HELP = [
   ['📍 النقط', [['هات احداثي A مع 1 في 303', 1], ['حط نقطة 3 متر شمال نقطة 101', 1], ['حرك نقطة 101 2 م غرب', 1], ['غير اسم نقطة 101 ل B2', 1], ['خلي منسوب نقطة 101 = 5.2', 1], ['شيل النقطة', 0], ['شيل النقط', 0], ['امسح النقط من 101 الى 110', 1], ['اقفل النقط', 0], ['افتح النقط', 0]]],
   ['🔢 تحكم في أرقام النقط', [['شيل رقم النقطة', 0], ['اظهر رقم النقطة', 0], ['اخفي منسوب النقط', 0], ['سمي النقط ببادئة P', 0], ['رقم النقط من 500', 1], ['كبر الارقام', 0], ['صغر الارقام', 0]]],
   ['🧮 حسابات', [['اتجاه الخط بين نقطة 101 و 105', 1], ['فرق المنسوب بين 101 و 105', 1], ['ميل بين 101 و 105', 1], ['مساحة النقط 101 102 103 104', 1], ['نقطة على بعد 5 متر بزاوية 45 من نقطة 101', 1], ['قسم المسافة بين نقطة 101 و 105 لـ 4 اجزاء', 1], ['هل الفيلا مربعة؟', 0], ['فيه نقط متكررة؟', 0]]],
-  ['🏘 فلل متعددة', [['افست كل الفلل متر لداخل', 0], ['مقاسات كل الفلل', 0], ['جدول نقط كل الفلل', 0], ['كرر آخر أمر على 304 و305', 1], ['كام فيلا في اللوحة', 0]]],
+  ['🏗 علب وعمدان (لوحات الأسقف)', [['مقاسات كل العمدان', 0], ['مقاسات العلب', 0], ['هات مقاسات العلب والعمدان', 0], ['كام عمود؟', 0], ['العمدان اللي مش 30 في 30', 0], ['العمدان 30 في 30 بس', 0], ['امسح مقاسات العمدان', 0], ['امسح مقاسات العلب', 0]]],
+  ['🏘 فلل متعددة', [['افست كل الاكسات متر لداخل فيلات من 277 الى 300', 0], ['افست فلل 277 و278 و279 نص متر لبره', 0],['افست كل الفلل متر لداخل', 0], ['مقاسات كل الفلل', 0], ['جدول نقط كل الفلل', 0], ['كرر آخر أمر على 304 و305', 1], ['كام فيلا في اللوحة', 0]]],
   ['👁 العرض والفلتر', [['فلتر فيلا 303 وخلي الاكسات واسم المحاور ورقم الفيلا بس', 1], ['الغي الفلتر', 0], ['اخفي اسماء المحاور', 0], ['اظهر اسماء المحاور', 0], ['وريني فيلا 303', 1], ['اظبط الشاشة على الرسمة كلها', 0], ['خلي الشاشة نهاري', 0]]],
   ['🎨 الرسم', [['ارسم خط من نقطة 101 لنقطة 103', 1], ['ارسم مستطيل من نقطة 101 لنقطة 103', 1], ['ارسم دايرة نصف قطرها 2 م حول نقطة 101', 1], ['اكتب نص عمود 1 عند نقطة 103', 1], ['امسح اخر خط', 0], ['امسح الرسم', 0]]],
   ['💾 التصدير والتقارير', [['صدر النقط csv', 0], ['صدر النقط sdr', 0], ['صدر النقط dxf', 0], ['ملف SDR لفيلا 303', 1], ['ايه اللي اتعمل النهارده', 0]]],
@@ -3531,6 +3556,131 @@ function helpShow(cat) {
   const [t, items] = HELP[cat];
   showResult(t, items.map(([x, e], i) => [`<a class="hl" data-ex="${i}" style="color:var(--acc,#7fd1ff);cursor:pointer">${esc(x)}</a>`, e ? '✎' : '▶']), [{ t: '← كل الأقسام', fn: () => helpShow() }, { t: 'تمام', pri: true, fn: hideResult }]);
   r.querySelectorAll('[data-ex]').forEach(a => a.onclick = () => { const [x, e] = items[+a.dataset.ex]; pick(x, e); });
+}
+// ===== كشف المستطيلات (علب/عمدان) من الخطوط السايبة أو البوليلاين المقفول =====
+// بيرجّع: {cx,cy,w,h,ang,L,X(فيها قُطرين),cs:[4 corners]}
+function findRects(reg, maxSide = 8) {
+  const D = S.D; if (!D) return [];
+  const segs = [], inR = (x, y) => !reg || (x >= reg.x0 && x <= reg.x1 && y >= reg.y0 && y <= reg.y1);
+  for (let pi = 0; pi < D.polys.length; pi++) {
+    const q = D.polys[pi]; if (q.gone || !D.layers[q.L].visible) continue; const P = q.p, n = P.length / 2; if (n < 2 || n > 6) continue;
+    if (reg && q.bb && (q.bb[2] < reg.x0 || q.bb[0] > reg.x1 || q.bb[3] < reg.y0 || q.bb[1] > reg.y1)) continue;
+    const m = q.closed ? n : n - 1;
+    for (let i = 0; i < m; i++) { const j = (i + 1) % n, x1 = P[2 * i], y1 = P[2 * i + 1], x2 = P[2 * j], y2 = P[2 * j + 1], l = Math.hypot(x2 - x1, y2 - y1); if (l < 0.04 || l > maxSide || !inR(x1, y1)) continue; segs.push({ x1, y1, x2, y2, l, L: q.L, ux: (x2 - x1) / l, uy: (y2 - y1) / l }); }
+  }
+  const G = 0.02, key = (x, y) => Math.round(x / G) + ',' + Math.round(y / G), H = new Map();
+  segs.forEach((sg, i) => { for (const [x, y, e] of [[sg.x1, sg.y1, 0], [sg.x2, sg.y2, 1]]) { const k = key(x, y); (H.get(k) || H.set(k, []).get(k)).push([i, e]); } });
+  const near = (x, y) => { const out = []; const cx = Math.round(x / G), cy = Math.round(y / G); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const L = H.get((cx + a) + ',' + (cy + b)); if (L) for (const t of L) { const sg = segs[t[0]], ex = t[1] ? sg.x2 : sg.x1, ey = t[1] ? sg.y2 : sg.y1; if (Math.hypot(ex - x, ey - y) <= 0.012) out.push(t); } } return out; };
+  const other = (t) => { const sg = segs[t[0]]; return t[1] ? [sg.x1, sg.y1] : [sg.x2, sg.y2]; };
+  const seen = new Set(), out = [];
+  for (let i = 0; i < segs.length; i++) {
+    const a = segs[i]; for (const e0 of [0, 1]) {
+      const P0 = e0 ? [a.x2, a.y2] : [a.x1, a.y1], P1 = e0 ? [a.x1, a.y1] : [a.x2, a.y2];
+      for (const tb of near(P1[0], P1[1])) { if (tb[0] === i) continue; const b = segs[tb[0]]; if (Math.abs(a.ux * b.ux + a.uy * b.uy) > 0.02) continue; const P2 = other(tb);
+        for (const tc of near(P2[0], P2[1])) { if (tc[0] === tb[0] || tc[0] === i) continue; const c = segs[tc[0]]; if (Math.abs(c.l - a.l) > 0.012 || Math.abs(a.ux * c.ux + a.uy * c.uy + 1) > 0.02 && Math.abs(a.ux * c.ux + a.uy * c.uy - 1) > 0.02) continue; const P3 = other(tc);
+          const td = near(P3[0], P3[1]).find(t => t[0] !== tc[0] && t[0] !== tb[0] && t[0] !== i && Math.hypot(other(t)[0] - P0[0], other(t)[1] - P0[1]) <= 0.012); if (!td) continue;
+          const cs = [P0, P1, P2, P3], cx = (P0[0] + P2[0]) / 2, cy = (P0[1] + P2[1]) / 2, w = a.l, h = b.l, k = Math.round(cx / 0.02) + ',' + Math.round(cy / 0.02) + ',' + Math.round(w * 50) + ',' + Math.round(h * 50);
+          const k2 = Math.round(cx / 0.02) + ',' + Math.round(cy / 0.02) + ',' + Math.round(h * 50) + ',' + Math.round(w * 50); if (seen.has(k) || seen.has(k2)) continue; seen.add(k);
+          let X = false; for (const t of near(P0[0], P0[1])) { const sg = segs[t[0]]; const [ox, oy] = other(t); if (Math.hypot(ox - P2[0], oy - P2[1]) <= 0.012) X = true; } if (!X) for (const t of near(P1[0], P1[1])) { const [ox, oy] = other(t); if (Math.hypot(ox - P3[0], oy - P3[1]) <= 0.012) X = true; }
+          out.push({ cx, cy, w, h, ang: Math.atan2(a.uy, a.ux), L: a.L, X, cs }); } }
+    }
+  }
+  return out;
+}
+// ===== مقاسات العلب والعمدان على لوحات الأسقف =====
+function circCols(reg) {
+  const D = S.D, out = []; if (!D) return out;
+  for (const q of D.polys) {
+    if (q.gone || !q.closed || !/COL|عمود/i.test(D.layers[q.L].name)) continue; const n = q.p.length / 2; if (n < 8 || n > 120) continue;
+    if (reg && q.bb && (q.bb[2] < reg.x0 || q.bb[0] > reg.x1 || q.bb[3] < reg.y0 || q.bb[1] > reg.y1)) continue;
+    let cx = 0, cy = 0; for (let i = 0; i < n; i++) { cx += q.p[2 * i]; cy += q.p[2 * i + 1]; } cx /= n; cy /= n;
+    let rs = 0, mn = 1e9, mx = 0; for (let i = 0; i < n; i++) { const r = Math.hypot(q.p[2 * i] - cx, q.p[2 * i + 1] - cy); rs += r; mn = Math.min(mn, r); mx = Math.max(mx, r); } const r = rs / n;
+    if (r < 0.05 || r > 1.5 || (mx - mn) / r > 0.04) continue; out.push({ cx, cy, w: 2 * r, h: 2 * r, ang: 0, L: q.L, X: false, circ: true, cs: [] });
+  }
+  return out;
+}
+function rectKind(r, hasColLayer) {
+  const D = S.D, nm = D.layers[r.L].name, a = Math.min(r.w, r.h), b = Math.max(r.w, r.h);
+  if (r.X && a >= 0.2) return 'box';
+  if (r.circ) return 'col';
+  if (/COL|عمود/i.test(nm) && b <= 1.3 && a >= 0.15) return 'col';
+  if (!hasColLayer && !r.X && a >= 0.2 && b <= 1.0 && b / a <= 3 && !/BEAM|WALL|STRS|ANNO|SYMB/i.test(nm)) return 'col';
+  return null;
+}
+const cmFmt = v => { const c = Math.round(v * 200) / 2; return Number.isInteger(c) ? String(c) : c.toFixed(1); };
+const rSize = r => { const a = Math.min(r.w, r.h), b = Math.max(r.w, r.h); return r.circ ? 'Ø' + cmFmt(r.w) : cmFmt(b) + '×' + cmFmt(a); };
+function askRects(q) {
+  if (!S.D) return false;
+  const nq = normCmd(q), qq = q.replace(/[\u064b-\u0652]/g, '').replace(/[\u0623\u0625\u0622]/g, '\u0627');
+  const KW = /(?:ال)?(?:علب[هة]?|علب|عمدان|اعمده|عمود|اعمد[هة]|كولمن|columns?|boxes|box|صناديق|صندوق|فتحات|مناور|مناوير)/i;
+  if (!KW.test(nq)) return false;
+  const wantBox = /علب|box|صناديق|صندوق|فتحات|مناور/.test(nq), wantCol = /عمدان|اعمد|عمود|column|كولمن/.test(nq);
+  const kinds = [wantBox && 'box', wantCol && 'col'].filter(Boolean);
+  const tag = (o) => !!o.rdm;
+  // مسح/إخفاء
+  if (/(?:امسح|احذف|شيل|الغي|ازل)/.test(nq) && /(?:مقاس|ابعاد|قياس|ارقام)/.test(nq)) {
+    const L = S.objs.filter(o => o.rdm && (!kinds.length || kinds.includes(o.rdm)));
+    if (!L.length) { say('مفيش مقاسات علب/عمدان على اللوحة'); return true; } snapshot(); const st = new Set(L); S.objs = S.objs.filter(o => !st.has(o)); changed(); redraw(); say(`اتمسحت ${L.length} عنصر مقاسات`); return true;
+  }
+  if (!/(?:مقاس|ابعاد|قياس|احجام|كام|عدد|هات|طلع|اكتب|اعمل|ورين|اظهر|فحص|شيك|راجع|حدد|اللي مش)/.test(nq)) return false;
+  if (/(?:اخفي|خبي)/.test(nq)) return false;
+  const only = /(?:كام|عدد|احصاء|احصائيه|جرد)/.test(nq) && !/(?:اكتب|طلع|اعمل|مقاس)/.test(nq);
+  const ks = kinds.length ? kinds : ['box', 'col'];
+  // فلتر مقاس: «العمدان 30 في 30» / «اللي مش 30 في 30»
+  let sf = null; const mm = qq.match(/(\d+(?:\.\d+)?)\s*(?:في|x|×|\*|ف)\s*(\d+(?:\.\d+)?)/i);
+  if (mm) { let a = +mm[1], b = +mm[2]; if (a > 10 || b > 10) { a /= 100; b /= 100; } const neg = /(?:مش|غير|الا|ماعدا|مختلف)/.test(nq.slice(0, nq.indexOf(mm[1]) + 1)) || /(?:مش|غير|مختلف)/.test(nq); sf = { a: Math.min(a, b), b: Math.max(a, b), neg }; }
+  // منطقة: الشاشة لو كبيرة
+  const V = S.view; let reg = null; const scr = /(?:الشاش[هة]|اللي قدامي|هنا)/.test(nq);
+  const sreg = { x0: V.cx - W / 2 / V.s, x1: V.cx + W / 2 / V.s, y0: V.cy - H / 2 / V.s, y1: V.cy + H / 2 / V.s };
+  if (scr) reg = sreg;
+  let R = findRects(reg).concat(circCols(reg)); let hasCol = R.some(r => /COL|عمود/i.test(S.D.layers[r.L].name));
+  let items = R.map(r => ({ r, k: rectKind(r, hasCol) })).filter(x => x.k && ks.includes(x.k));
+  let note = ''; if (!reg && items.length > 500) { reg = sreg; R = findRects(reg).concat(circCols(reg)); hasCol = R.some(r => /COL|عمود/i.test(S.D.layers[r.L].name)); items = R.map(r => ({ r, k: rectKind(r, hasCol) })).filter(x => x.k && ks.includes(x.k)); note = 'اللوحة كبيرة فاتعمل على اللي في الشاشة بس'; }
+  if (sf) items = items.filter(({ r }) => { const a = Math.min(r.w, r.h), b = Math.max(r.w, r.h), hit = Math.abs(a - sf.a) <= 0.011 && Math.abs(b - sf.b) <= 0.011; return sf.neg ? !hit : hit; });
+  if (!items.length) { say(`مش لاقي ${ks.map(k => k === 'box' ? 'علب' : 'عمدان').join(' و')}${sf ? ' بالمقاس ده' : ''} في اللوحة`, 3500); return true; }
+  // جدول التجميع
+  const grp = new Map(); for (const { r, k } of items) { const key = (k === 'box' ? 'علبة ' : 'عمود ') + rSize(r); grp.set(key, (grp.get(key) || 0) + 1); }
+  const rows = [...grp.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k + ' سم', String(n)]);
+  rows.push(['<b>الإجمالي</b>', '<b>' + items.length + '</b>']); if (note) rows.push([note, '']);
+  if (!only) {
+    snapshot(); S.objs = S.objs.filter(o => !(o.rdm && ks.includes(o.rdm))); let nt = 0;
+    for (const { r, k } of items) {
+      if (k === 'col') { const hh = Math.max(0.06, Math.min(0.14, Math.min(r.w, r.h) * 0.4)), s = rSize(r), wd = s.length * hh * 0.55; S.objs.push({ t: 'text', ex: 1, rdm: 'col', x: r.cx + wd / 2, y: r.cy - hh / 2, s, h: hh, rot: 0 }); nt++; }
+      else { const c = r.cs; if (c.length === 4) { S.objs.push({ t: 'dim', ex: 1, rdm: 'box', a: { x: c[0][0], y: c[0][1] }, b: { x: c[1][0], y: c[1][1] }, off: -0.25 }); S.objs.push({ t: 'dim', ex: 1, rdm: 'box', a: { x: c[1][0], y: c[1][1] }, b: { x: c[2][0], y: c[2][1] }, off: -0.25 }); nt++; } }
+    }
+    S.show.dims = true; S.show.txt = true; changed(); redraw();
+    const xs = items.map(i => i.r.cx), ys = items.map(i => i.r.cy), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    if (!scr) zoomToXY((x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, y1 - y0, 4) * 1.15);
+  }
+  showResult(`${only ? '🔢' : '📏'} ${ks.length === 2 ? 'العلب والعمدان' : ks[0] === 'box' ? 'العلب' : 'العمدان'}${sf ? (sf.neg ? ' (غير ' : ' (') + cmFmt(sf.a) + '×' + cmFmt(sf.b) + ')' : ''}`, rows, [{ t: 'تمام', pri: true, fn: hideResult }, !only && { t: '↶ تراجع', fn: () => { undo(); hideResult(); } }].filter(Boolean));
+  return true;
+}
+// ===== فيلات متعددة: «من 277 الى 300» أو «فلل 277 و278 و279» — ينفذ الأمر على كل فيلا (والرجوع بخطوة واحدة) =====
+function askMulti(q) {
+  if (!S.D) return false;
+  const nq = normCmd(q), VW = '(?:فيلات|فلل|فيلا|فلا|فيله)';
+  if (!/(?:افست|اوفست|مزاح|ازاح|ابعاد|مقاس|جدول|نقط|اقطار|مربع|احداثي|وريني|اظهر|هات|اعمل|طلع)/.test(nq) || /(?:امسح|احذف|شيل|الغي)/.test(nq)) return false;
+  const isOff = /افست|اوفست|مزاح|ازاح/.test(nq); let zs = null, base = null, m;
+  m = nq.match(new RegExp(`(?:(${VW})\\s*)?من\\s*(?:${VW}\\s*)?(\\d{2,5})\\s*(?:الي|حتي|لحد|لغايه|ل|لـ|-|to)\\s*(?:${VW}\\s*)?(\\d{2,5})(?![\\d.])`));
+  if (m) {
+    const lo = Math.min(+m[2], +m[3]), hi = Math.max(+m[2], +m[3]), V = allVillas();
+    const okCtx = !!m[1] || (isOff && V.includes(m[2]) && V.includes(m[3]));
+    if (okCtx) { zs = V.filter(v => +v >= lo && +v <= hi); if (!zs.length) { say(`مفيش فلل بين ${lo} و ${hi}`); return true; } base = nq.replace(m[0], ' '); }
+  }
+  if (!zs) {
+    m = nq.match(new RegExp(`${VW}\\s*((?:\\d{2,5})(?:\\s*(?:و|،|,|\\+|\\s)\\s*(?:\\d{2,5}))+)(?![\\d.]|\\s*(?:سم|مم|متر|م\\b))`));
+    if (m) { zs = [...new Set(m[1].match(/\d{2,5}/g))]; base = nq.replace(m[0], ' '); const V = allVillas(); const bad = zs.filter(z => !V.includes(z)); if (bad.length && bad.length < zs.length) { say(`مفيش فيلا ${bad.join('، ')}`, 3000); zs = zs.filter(z => V.includes(z)); } }
+  }
+  if (!zs || zs.length < 2) return false;
+  if (zs.length > 80) zs = zs.slice(0, 80);
+  base = base.replace(/(?:^|\s)(?:في|ف|على|ع)\s+ال(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (isOff && !/اكس|محور|محاور|اكسات|متافست/.test(base)) base = base.replace(/(افست|اوفست)/, '$1 كل الاكسات');
+  const pre = S.undo.length; let done = 0;
+  for (const z of zs) { try { runAsk(`${base} في فيلا ${z}`); done++; } catch (e) { console.warn(e); break; } }
+  if (S.undo.length > pre + 1) S.undo.splice(pre + 1);
+  hideResult();
+  showResult(`✅ اتنفذ على ${done} فيلا`, [['الأمر', base], ['الفلل', zs.join('، ')]], [{ t: '↶ تراجع الكل', fn: () => { undo(); hideResult(); } }, { t: 'تمام', pri: true, fn: hideResult }]);
+  return true;
 }
 function askMacro(q) {
   const nq = normCmd(q), qq = q.replace(/[ً-ْ]/g, '').replace(/[أإآ]/g, 'ا');
@@ -3557,6 +3707,8 @@ function askMacro(q) {
   return false;
 }
 function askPre(q) {
+  if (askMulti(q)) return true;
+  if (askRects(q)) return true;
   if (askMacro(q)) return true;
   if (askBulk(q)) return true;
   if (askReg(q)) return true;
@@ -3623,6 +3775,10 @@ function askPre(q) {
   return false;
 }
 function runAsk(q) {
+  let pre = null; try { pre = { u: S.undo.length, v: viewState() }; } catch (_) { }
+  try { return runAsk0(q); } finally { try { if (pre && S.undo.length === pre.u && viewSig(viewState()) !== viewSig(pre.v)) { S.undo.push(stateJS(pre.v)); S.redo.length = 0; syncUndo(); const c = Math.max(8, Math.min(80, Math.floor(40e6 / (S.undo[S.undo.length - 1].length * 2 + 1)))); while (S.undo.length > c) S.undo.shift(); } } catch (_) { } }
+}
+function runAsk0(q) {
   try { histPush(q); } catch (_) { }
   try { noteQ(q); } catch (_) { }
   const nq = normCmd(q);
@@ -4866,7 +5022,7 @@ async function stakeByIds(t) {
   if (t.rows.length) stakeTable(t); else stakeHead(t);
 }
 
-window.__masah = S; window.__T = { allVillas, askExec2, askPre, normCmd, TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, askExtras, askSearch, zoneMem, gridIsects, offIsects, describePos, findPointNo, gridSquare, textSearch, fieldCheck, pickGrid, gridHits, filtReq, filtCompute, applyFilt, VQ, vqCompute, vqSurf, vqRun, vqOpen }; // للتشخيص
+window.__masah = S; window.__T = { allVillas, findRects, askExec2, askPre, normCmd, TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, askExtras, askSearch, zoneMem, gridIsects, offIsects, describePos, findPointNo, gridSquare, textSearch, fieldCheck, pickGrid, gridHits, filtReq, filtCompute, applyFilt, VQ, vqCompute, vqSurf, vqRun, vqOpen }; // للتشخيص
 init();
 
 // ===== شريط المساعد الثابت =====
