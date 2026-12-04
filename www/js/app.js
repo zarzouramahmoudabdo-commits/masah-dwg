@@ -4353,7 +4353,11 @@ function offIsects(made, RR, zone) {
     }
   }
   const base = s => s.replace(/[+-][\d.]+$/, '');
-  return out.sort((p, q) => lblCmp(base(p.la), base(q.la)) || lblCmp(base(p.lb), base(q.lb)));
+  out.sort((p, q) => lblCmp(base(p.la), base(q.la)) || lblCmp(base(p.lb), base(q.lb)));
+  // اسم بسيط: حرف+رقم (G1, G2…) — لو اتكرر نفس التقاطع (أكتر من أوفست) بنزود _2 _3
+  const cnt = new Map();
+  for (const p of out) { const k = base(p.la) + '-' + base(p.lb), n = (cnt.get(k) || 0) + 1; cnt.set(k, n); p.note = `${p.la} × ${p.lb}`; p.id = k + (n > 1 ? '_' + n : '') + (zone ? '@' + zone : ''); }
+  return out;
 }
 function addPtsList(list, code, src) {
   snapshot(); let n = 0;
@@ -4361,7 +4365,7 @@ function addPtsList(list, code, src) {
     const ex = S.ptMap.get(p.id);
     if (ex && Math.hypot(ex.e - p.x, ex.n - p.y) < 0.001) { p.id = ex.id; continue; }
     let id = p.id; if (ex) { let k = 2; while (S.ptMap.has(id + '_' + k)) k++; id = id + '_' + k; }
-    const q = { id, e: p.x, n: p.y, z: 0, code, src }; S.points.push(q); S.ptMap.set(String(id), q); p.id = id; n++;
+    const q = { id, e: p.x, n: p.y, z: 0, code, src }; if (p.note) q.note = p.note; S.points.push(q); S.ptMap.set(String(id), q); p.id = id; n++;
   }
   reindex(); changed(); return n;
 }
