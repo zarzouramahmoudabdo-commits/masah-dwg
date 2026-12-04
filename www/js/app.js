@@ -4356,7 +4356,7 @@ function offIsects(made, RR, zone) {
   out.sort((p, q) => lblCmp(base(p.la), base(q.la)) || lblCmp(base(p.lb), base(q.lb)));
   // اسم بسيط: حرف+رقم (G1, G2…) — لو اتكرر نفس التقاطع (أكتر من أوفست) بنزود _2 _3
   const cnt = new Map();
-  for (const p of out) { const k = base(p.la) + '-' + base(p.lb), n = (cnt.get(k) || 0) + 1; cnt.set(k, n); p.note = `${p.la} × ${p.lb}`; p.id = k + (n > 1 ? '_' + n : '') + (zone ? '@' + zone : ''); }
+  for (const p of out) { const k = base(p.la) + '-' + base(p.lb), n = (cnt.get(k) || 0) + 1; cnt.set(k, n); p.note = `${p.la} × ${p.lb}`; p.id = k + (n > 1 ? '_' + n : ''); }
   return out;
 }
 function addPtsList(list, code, src) {
