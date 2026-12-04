@@ -403,7 +403,8 @@ function drawTexts(D, adj) {
 }
 
 function drawPoints() {
-  const sz = S.set.ptSize; const lp = S.set.labelPx; const light = S.set.light;
+  const vs = S.view.s; const sz = Math.max(2.5, Math.min(S.set.ptSize, vs * 0.6)); const lp = Math.min(S.set.labelPx, vs * 0.5); const light = S.set.light;
+  const noLbl = lp < 6;
   ctx.font = `${lp}px sans-serif`; ctx.textBaseline = 'middle'; ctx.direction = 'ltr';
   const many = S.points.length > 3000 && S.view.s < 0.5;
   for (const p of S.points) {
@@ -413,7 +414,7 @@ function drawPoints() {
     const sel = S.flash && S.flash === p.id;
     const col = sel ? '#ff4d6d' : p.src === 'check' ? '#ff9f1c' : (S.set.codeColors && p.code) ? codeColor(p.code) : (S.set.ptColor || (light ? '#d00000' : '#ff5a5f'));
     drawMark(S.set.ptShape, x, y, sel ? sz * 1.4 : sz, col, sel ? 2.5 : 1.5);
-    if (many) continue;
+    if (many || noLbl) continue;
     let ly = y - lp * 0.6;
     ctx.font = `${lp}px sans-serif`; ctx.textBaseline = 'middle'; ctx.direction = 'ltr';
     ctx.fillStyle = S.set.lblColor || (light ? '#003a8c' : '#7fd1ff');
