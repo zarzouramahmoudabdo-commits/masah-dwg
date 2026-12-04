@@ -681,7 +681,7 @@ TOOLS.addpt = {
   prompt: () => 'اضغط مكان النقطة الجديدة (مع الالتقاط) أو أدخل الإحداثيات',
   pick(t, p) {
     const ex = p.pid != null ? S.ptMap.get(String(p.pid)) : ptNear(p.x, p.y);
-    if (ex) { S.flash = ex.id; redraw(); toast(`النقطة ${ex.id} موجودة هنا (E ${fmt(ex.e)} • N ${fmt(ex.n)}) — مش هتتكرر`, 3500); return; }
+    if (ex) { S.flash = [{ x: ex.e, y: ex.n }]; redraw(); toast(`النقطة ${ex.id} موجودة هنا (E ${fmt(ex.e)} • N ${fmt(ex.n)}) — مش هتتكرر`, 3500); return; }
     const d = dotAt(p.x, p.y);
     if (d) { addPointDialog({ x: d.x, y: d.y, z: d.z, dwg: true }); return; }
     addPointDialog(p);
@@ -3315,7 +3315,7 @@ function askExec(q) {
   // --- إضافة نقطة بإحداثي ---
   if (new RegExp(`(?:حط|ضيف|اضف|اعمل|سجل|انشئ|اضافه)\\s*${PW}(?:رقم\\s*(\\S+)\\s*)?`).test(nq) && !/(?:على|عند|ف|في)\s*(?:محور|اكس)/.test(nq)) {
     const c = qq.match(/(\d{4,7}(?:\.\d+)?)\D{1,12}?(\d{5,8}(?:\.\d+)?)/);
-    if (c) { const idm = qq.match(/رقم\s*([A-Za-z0-9_-]+)/); const pt = addPt(parseFloat(c[1]), parseFloat(c[2]), idm ? idm[1] : null); say(`اتضافت نقطة ${pt.id}`); return true; }
+    if (c) { let idm = qq.match(/رقم\s*([A-Za-z0-9_-]+)/); if (!idm) { const i2 = qq.match(/نقط[هة]\s+([A-Za-z0-9_-]{1,7})(?=\s|$)/); if (i2 && i2[1] !== c[1] && i2[1] !== c[2] && !/^\d{4,}$/.test(i2[1])) idm = i2; } const pt = addPt(parseFloat(c[1]), parseFloat(c[2]), idm ? idm[1] : null); say(`اتضافت نقطة ${pt.id}`); return true; }
     // نقطة على بعد X م شمال/جنوب/شرق/غرب نقطة N
     m = qq.match(new RegExp(`${NUM}${UNIT}\\s*${DIR}\\s*(?:من|ل|لـ)?\\s*${PW}([A-Za-z0-9_-]+)`));
     if (m) { const B = xyOf(m[4]); if (!B) { say(`مش لاقي نقطة ${m[4]}`); return true; } const d = unit(m[1], m[2]), v = dirv(m[3]); const pt = addPt(B.x + v[0] * d, B.y + v[1] * d); say(`اتضافت نقطة ${pt.id} (${m[1]} ${m[2] || 'م'} ${m[3]} نقطة ${m[4]})`); return true; }
@@ -3817,16 +3817,17 @@ function tblDraw(key, title, head, rows, anchor) {
 function askTables(q) {
   if (!S.D && !S.points.length) return false;
   const nq = normCmd(q);
-  if (!/(?:^|\s)جدول|جداول/.test(nq)) return false;
+  if (!/(?:^|\s)(?:ال)?جدول|جداول/.test(nq)) return false;
   if (/(?:csv|اكسل|excel|pdf|ملف|صدر|تصدير|sdr|dxf)/i.test(nq) || /توقيع/.test(nq)) return false;
-  const wantDim = /مقاس|ابعاد|قياس|احجام|مسافات/.test(nq) || /(?:علب|عمدان|عمود|محاور|اكسات)/.test(nq) && !/احداثي|نقط|مسميات/.test(nq);
+  const wOff = /(?:متافس|مافس|متفس|افست|اوفست|اوفسيت|اوفس)/.test(nq), wMain = /(?:رئيس|اساس|اصل)/.test(nq);
+  const wantDim = wOff || /مقاس|ابعاد|قياس|احجام|مسافات/.test(nq) || /(?:علب|عمدان|عمود|محاور|اكسات)/.test(nq) && !/احداثي|نقط|مسميات/.test(nq);
   const wantPts = /احداثي|نقط|نقاط|مسميات|اسماء|ارقام|كود/.test(nq) && !/(?:مقاس|ابعاد)\s*(?:ال)?(?:علب|عمدان|محاور)/.test(nq);
-  if (!wantDim && !wantPts) return false;
+  if (!wantDim && !wantPts && !(/^\s*(?:امسح|احذف|شيل|الغي|ازل)\s*(?:كل\s*)?(?:ال)?(?:جدول|جداول)(?:\s*(?:كلها|كله))?\s*$/.test(nq))) return false;
   const DEL = /(?:امسح|احذف|شيل|الغي|ازل|ازاله)/.test(nq);
   const kind = k => { const key = 'T'; return key; };
   if (DEL) {
     const L = S.objs.filter(o => o.tbl); if (!L.length) { say('مفيش جداول مرسومة'); return true; }
-    let sel = L; const f = /علب/.test(nq) ? 'box' : /عمدان|عمود/.test(nq) ? 'col' : /محاور|اكسات/.test(nq) ? 'ax' : /نقط|احداثي/.test(nq) ? 'pts' : null;
+    let sel = L; const f = /(?:متافس|مافس|افست|اوفست)/.test(nq) ? 'off' : /علب/.test(nq) ? 'box' : /عمدان|عمود/.test(nq) ? 'col' : /محاور|اكسات/.test(nq) ? 'ax' : /نقط|احداثي/.test(nq) ? 'pts' : null;
     if (f) sel = L.filter(o => String(o.tbl).split(':')[0] === f); if (!sel.length) { say('مفيش جدول كده'); return true; }
     snapshot(); const st = new Set(sel); S.objs = S.objs.filter(o => !st.has(o)); changed(); redraw(); say(`اتمسح الجدول (${sel.length} عنصر)`); return true;
   }
@@ -3837,8 +3838,25 @@ function askTables(q) {
   const f2 = v => (Math.round(v * 100) / 100).toFixed(2), f3 = v => v.toFixed(3);
   const tabs = []; // {key,title,head,rows,blocks?}
   const want = { box: /علب/.test(nq), col: /عمدان|عمود|اعمد/.test(nq), ax: /محاور|اكسات|مسافات/.test(nq) };
-  const allDim = wantDim && !want.box && !want.col && !want.ax;
-  if (wantDim && (want.ax || allDim)) { if (ax) { const rows = []; let c = 0; for (const r of ax.sl) { c += r.d; rows.push([r.a, r.b, f3(r.d), f3(c)]); } rows.push(['إجمالي الحروف', '', f3(c), '']); let c2 = 0; for (const r of ax.sn) { c2 += r.d; rows.push([r.a, r.b, f3(r.d), f3(c2)]); } rows.push(['إجمالي الأرقام', '', f3(c2), '']); tabs.push({ key: 'ax:' + (zone || ''), title: 'مسافات المحاور' + (zone ? ' - فيلا ' + zone : ''), head: ['من', 'إلى', 'المسافة م', 'تراكمي'], rows }); } else if (want.ax) { say('مش لاقي محاور في اللوحة'); return true; } }
+  const allDim = wantDim && !want.box && !want.col && !want.ax && !wOff;
+  if (wOff && wantDim) {
+    const zs = new Map(); for (const o of S.objs) { if (!o.ofs || o.tbl) continue; const z = String(o.ofs.z || ''); if (explicit && zone && z !== String(zone)) continue; (zs.get(z) || zs.set(z, []).get(z)).push(o); }
+    if (!zs.size) { say('مفيش اكسات متأفستة' + (explicit && zone ? ' في فيلا ' + zone : '') + ' — اعمل أفست الأول'); return true; }
+    for (const [z, L] of zs) {
+      const rows = []; let tot = 0;
+      for (const fam of ['L', 'N']) {
+        const G = L.filter(o => (/^[A-Za-z]/.test(String(o.ofs.lbl)) ? 'L' : 'N') === fam); if (!G.length) continue;
+        const a0 = G[0].v[0], b0 = G[0].v[1], dl = Math.hypot(b0.x - a0.x, b0.y - a0.y) || 1, nx = -(b0.y - a0.y) / dl, ny = (b0.x - a0.x) / dl;
+        const pos = o => { const m = { x: (o.v[0].x + o.v[1].x) / 2, y: (o.v[0].y + o.v[1].y) / 2 }; return (m.x - a0.x) * nx + (m.y - a0.y) * ny; };
+        const nm = o => `${o.ofs.lbl}${o.ofs.v ? ' (' + fmt(o.ofs.v) + ')' : ''}`;
+        const A = G.map(o => ({ o, p: pos(o) })).sort((x, y) => x.p - y.p); let c = 0;
+        for (let i = 1; i < A.length; i++) { const d = A[i].p - A[i - 1].p; c += d; rows.push([nm(A[i - 1].o), nm(A[i].o), f3(d), f3(c)]); }
+        if (A.length > 1) rows.push([fam === 'L' ? 'إجمالي الحروف' : 'إجمالي الأرقام', '', f3(c), '']); else rows.push([nm(A[0].o), '(محور واحد)', '', '']);
+      }
+      if (rows.length) tabs.push({ key: 'off:' + z, title: 'مسافات المحاور المتأفستة' + (z ? ' - فيلا ' + z : ''), head: ['من', 'إلى', 'المسافة م', 'تراكمي'], rows });
+    }
+  }
+  if (wantDim && (want.ax || allDim) && (!wOff || wMain)) { if (ax) { const rows = []; let c = 0; for (const r of ax.sl) { c += r.d; rows.push([r.a, r.b, f3(r.d), f3(c)]); } rows.push(['إجمالي الحروف', '', f3(c), '']); let c2 = 0; for (const r of ax.sn) { c2 += r.d; rows.push([r.a, r.b, f3(r.d), f3(c2)]); } rows.push(['إجمالي الأرقام', '', f3(c2), '']); tabs.push({ key: 'ax:' + (zone || ''), title: 'مسافات المحاور' + (zone ? ' - فيلا ' + zone : ''), head: ['من', 'إلى', 'المسافة م', 'تراكمي'], rows }); } else if (want.ax) { say('مش لاقي محاور في اللوحة'); return true; } }
   if (wantDim && (want.box || want.col || allDim)) {
     const ks = [(want.box || allDim) && 'box', (want.col || allDim) && 'col'].filter(Boolean);
     let reg = explicit && ax ? { x0: box.x0 - 3, x1: box.x1 + 3, y0: box.y0 - 3, y1: box.y1 + 3 } : null; let it = rectItemsFor(ks, reg); let note = '';
@@ -3964,7 +3982,7 @@ function askPre(q) {
   // مسح الأوفست (الخطوط اللي اتعملت) — مش «تراجع عن آخر حاجة»
   if (new RegExp(`^\\s*${DEL}\\s*(?:كل)?\\s*(?:ال)?(?:خطوط\\s*)?(?:ا|او)فس[تي]ت?(?:\\s*(?:كله|بتاع|بتاعه)?)?(?:\\s*(?:في|ف)?\\s*(?:فيلا)?\\s*\\d{2,5})?\\s*$`).test(nq) || /^\s*(?:امسح|احذف|الغي|شيل)\s*(?:ال)?(?:اكسات|محاور)\s*(?:ال)?متافست[هة]?\s*$/.test(nq)) {
     const L = S.objs.filter(o => o.t === 'line' && o.ofs && (!z || String(o.ofs.z) === String(z)));
-    if (!L.length) { if (S.lastOff) { undo(); return true; } say('مفيش أوفست متسجل أمسحه'); return true; }
+    if (!L.length) { say('مفيش خطوط أوفست أمسحها'); return true; }
     snapshot(); const set = new Set(L); S.objs = S.objs.filter(o => !set.has(o)); changed(); redraw(); say(`اتمسح ${L.length} خط أوفست`); return true;
   }
   // مسح نقط الأوفست بس
@@ -4752,8 +4770,9 @@ function zoomToXY(x, y, span) {
 }
 function drawFlash() {
   if (!S.flash) return;
+  const fk = Math.max(0.4, Math.min(1, S.view.s / 15));
   if (S.flash.length > 4) { ctx.strokeStyle = '#ff2e63'; ctx.lineWidth = 2; for (const p of S.flash) { const [x, y] = w2s(p.x, p.y); ctx.beginPath(); ctx.arc(x, y, 7, 0, U.PI2); ctx.moveTo(x - 11, y); ctx.lineTo(x + 11, y); ctx.moveTo(x, y - 11); ctx.lineTo(x, y + 11); ctx.stroke(); } return; }
-  for (const p of S.flash) { const [x, y] = w2s(p.x, p.y); ctx.strokeStyle = '#ff2e63'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 16, 0, U.PI2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x - 26, y); ctx.lineTo(x + 26, y); ctx.moveTo(x, y - 26); ctx.lineTo(x, y + 26); ctx.stroke(); }
+  for (const p of S.flash) { const [x, y] = w2s(p.x, p.y); ctx.strokeStyle = '#ff2e63'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 16 * fk, 0, U.PI2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x - 26 * fk, y); ctx.lineTo(x + 26 * fk, y); ctx.moveTo(x, y - 26 * fk); ctx.lineTo(x, y + 26 * fk); ctx.stroke(); }
   if (S.flash.length === 2) { const [a, b] = S.flash.map(p => w2s(p.x, p.y)); ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]); }
 }
 
