@@ -485,7 +485,8 @@ function drawADim(V, color) {
   ctx.beginPath(); ctx.arc(o[0], o[1], r, a1, a1 + d, d < 0); ctx.stroke();
   const am = a1 + d / 2, w = V;
   const cw = U.normAng(U.azimuth(w[1], w[2]) - U.azimuth(w[1], w[0])); const inner = cw > Math.PI ? U.PI2 - cw : cw;
-  ctx.font = `bold ${S.set.labelPx}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'ltr';
+  const fsA = Math.min(S.set.labelPx, r * 0.9); if (fsA < 5) return;
+  ctx.font = `bold ${fsA.toFixed(1)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'ltr';
   ctx.fillText(fA(inner), o[0] + (r + 22) * Math.cos(am), o[1] + (r + 12) * Math.sin(am)); ctx.textAlign = 'start';
 }
 function drawDim(a, b, off, color) {
@@ -501,15 +502,17 @@ function drawDimRaw(a, b, A, B, txt, color, oneArrow) {
     const l = Math.hypot(qx - px, qy - py); if (l > 2) { ctx.moveTo(px, py); ctx.lineTo(qx + (qx - px) / l * 5, qy + (qy - py) / l * 5); }
   }
   ctx.moveTo(Ax, Ay); ctx.lineTo(Bx, By); ctx.stroke();
-  const sx = Bx - Ax, sy = By - Ay; const sl = Math.hypot(sx, sy) || 1; const dx = sx / sl, dy = sy / sl; const as = 8;
+  const sx = Bx - Ax, sy = By - Ay; const sl = Math.hypot(sx, sy) || 1; const dx = sx / sl, dy = sy / sl; const as = Math.max(2, Math.min(8, sl / 4));
   for (const [px, py, d] of oneArrow ? [[Bx, By, -1]] : [[Ax, Ay, 1], [Bx, By, -1]]) {
     ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + d * dx * as - dy * as * 0.3, py + d * dy * as + dx * as * 0.3); ctx.lineTo(px + d * dx * as + dy * as * 0.3, py + d * dy * as - dx * as * 0.3); ctx.closePath(); ctx.fill();
   }
   let ang = Math.atan2(dy, dx); if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
   ctx.save(); ctx.translate((Ax + Bx) / 2, (Ay + By) / 2); ctx.rotate(ang);
-  ctx.font = `bold ${S.set.labelPx}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.direction = 'ltr';
+  const fs = Math.min(S.set.labelPx, sl / (String(txt).length * 0.62 + 1));
+  if (fs < 5) { ctx.restore(); return; }
+  ctx.font = `bold ${fs.toFixed(1)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.direction = 'ltr';
   const tw = ctx.measureText(txt).width;
-  ctx.fillStyle = S.set.light ? 'rgba(255,255,255,.8)' : 'rgba(20,24,30,.75)'; ctx.fillRect(-tw / 2 - 2, -S.set.labelPx - 4, tw + 4, S.set.labelPx + 2);
+  ctx.fillStyle = S.set.light ? 'rgba(255,255,255,.8)' : 'rgba(20,24,30,.75)'; ctx.fillRect(-tw / 2 - 2, -fs - 4, tw + 4, fs + 2);
   ctx.fillStyle = color; ctx.fillText(txt, 0, -3); ctx.restore(); ctx.textAlign = 'start';
 }
 
@@ -661,20 +664,33 @@ TOOLS.id = {
     const rows = [['E (شرقي)', fmt(p.x)], ['N (شمالي)', fmt(p.y)]];
     if (p.z != null && !isNaN(p.z)) rows.push(['Z (منسوب)', fmt(p.z)]);
     if (p.pid != null) rows.unshift(['رقم النقطة', p.pid]);
+    else { const d = dotAt(p.x, p.y); if (d) { rows.unshift(['نقطة من اللوحة (POINT)', S.D.layers[d.L].name]); if (d.z) rows.push(['Z (منسوب)', fmt(d.z)]); } }
     if (p.k) rows.push(['نوع الالتقاط', SNAP_NAMES[p.k]]);
     showResult('إحداثيات', rows, p.pid == null ? [{ t: 'إضافة كنقطة', pri: true, fn: () => addPointDialog(p) }] : []);
   },
   draw() { if (S.measure && S.measure.pt) markPicks([S.measure.pt]); }
 };
+function dotAt(x, y) {
+  const D = S.D; if (!D || !D.dots.length) return null; let b = null, bd = 0.03;
+  for (const d of D.dots) { if (d.fh || !D.layers[d.L].visible) continue; const dd = Math.hypot(d.x - x, d.y - y); if (dd < bd) { bd = dd; b = d; } }
+  return b;
+}
+function ptNear(x, y) { let b = null, bd = 0.03; for (const q of S.points) { const dd = Math.hypot(q.e - x, q.n - y); if (dd < bd) { bd = dd; b = q; } } return b; }
 TOOLS.addpt = {
   prompt: () => 'اضغط مكان النقطة الجديدة (مع الالتقاط) أو أدخل الإحداثيات',
-  pick(t, p) { addPointDialog(p); },
+  pick(t, p) {
+    const ex = p.pid != null ? S.ptMap.get(String(p.pid)) : ptNear(p.x, p.y);
+    if (ex) { S.flash = ex.id; redraw(); toast(`النقطة ${ex.id} موجودة هنا (E ${fmt(ex.e)} • N ${fmt(ex.n)}) — مش هتتكرر`, 3500); return; }
+    const d = dotAt(p.x, p.y);
+    if (d) { addPointDialog({ x: d.x, y: d.y, z: d.z, dwg: true }); return; }
+    addPointDialog(p);
+  },
   buttons: () => [{ t: 'إدخال إحداثيات', pri: true, fn: () => addPointDialog(null) }]
 };
 async function addPointDialog(p) {
   const id = peekId();
   const v = await form('نقطة جديدة', [
-    { type: 'row', items: [{ k: 'id', label: 'رقم النقطة', value: id, type: 'ltr' }, { k: 'code', label: 'الكود / الوصف', value: '' }] },
+    { type: 'row', items: [{ k: 'id', label: 'رقم النقطة', value: id, type: 'ltr' }, { k: 'code', label: 'الكود / الوصف', value: p && p.dwg ? 'POINT' : '' }] },
     { type: 'row', items: [{ k: 'e', label: 'E شرقي', value: p ? p.x.toFixed(4) : '', type: 'num' }, { k: 'n', label: 'N شمالي', value: p ? p.y.toFixed(4) : '', type: 'num' }, { k: 'z', label: 'Z منسوب', value: p && p.z != null ? (+p.z).toFixed(3) : '0', type: 'num' }] }
   ], 'إضافة');
   if (!v) return;
