@@ -91,9 +91,9 @@ function fieldHtml(f) {
   const mode = f.type === 'num' ? 'inputmode="decimal" dir="ltr"' : f.type === 'ltr' ? 'dir="ltr"' : '';
   return `<div class="fld"><label>${f.label}</label><input data-k="${f.k}" value="${v}" ${mode} placeholder="${U.esc(f.ph || '')}"></div>`;
 }
-function confirmBox(msg, ok = 'نعم') {
+function confirmBox(msg, ok = 'نعم', no = 'لا', title = 'تأكيد') {
   return new Promise(res => {
-    const s = sheet('تأكيد', `<p>${msg}</p><div class="acts"><button class="btn" id="cNo">لا</button><button class="btn bad" id="cYes">${ok}</button></div>`);
+    const s = sheet(title, `<p>${msg}</p><div class="acts"><button class="btn" id="cNo">${no}</button><button class="btn bad" id="cYes">${ok}</button></div>`);
     s.querySelector('#cNo').onclick = () => { closeSheet(); res(false); };
     s.querySelector('#cYes').onclick = () => { closeSheet(); res(true); };
     s.querySelector('.x').onclick = () => { closeSheet(); res(false); };
@@ -108,8 +108,8 @@ function menu(title, items) {
 }
 
 function showResult(title, rows, btns = []) {
-  const r = $('#result');
-  r.innerHTML = `<h4><span class="rx" data-x>✕</span>${title}</h4><table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><div class="rb">${btns.map((b, i) => `<button class="btn sm ${b.pri ? 'pri' : ''}" data-i="${i}">${b.t}</button>`).join('')}<button class="btn sm" data-copy>نسخ</button></div>`;
+  const r = $('#result'); if (S._xbtn) { btns = btns.concat(S._xbtn); S._xbtn = null; }
+  r.innerHTML = `<h4><span class="rx" data-x>✕</span>${title}</h4><table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><div class="rb">${btns.map((b, i) => `<button class="btn sm ${b.pri ? 'pri' : ''}" data-i="${i}">${b.t}</button>`).join('')}<button class="btn sm" data-copy>📋 البيانات</button></div>`;
   r.hidden = false;
   r.querySelectorAll('[data-i]').forEach(b => b.onclick = () => btns[+b.dataset.i].fn());
   r.querySelectorAll('[data-x]').forEach(x => x.onclick = hideResult);
@@ -198,14 +198,14 @@ function restoreView(v) {
   try { syncShowUI && syncShowUI(); } catch (_) { }
 }
 function syncUndo() { try { const u = document.querySelector('#topTools [data-act=undo]'), r = document.querySelector('#topTools [data-act=redo]'); if (u) u.classList.toggle('dis', !S.undo.length); if (r) r.classList.toggle('dis', !S.redo.length); } catch (_) { } }
-const stateJS = (v) => JSON.stringify({ p: S.points, o: S.objs, g: S.gone || [], v: v || viewState() });
+const stateJS = (v) => JSON.stringify({ p: S.points, o: S.objs, g: S.gone || [], r: S.relay || {}, v: v || viewState() });
 function snapshot() {
   const js = stateJS(); S.undo.push(js);
   const cap = Math.max(8, Math.min(80, Math.floor(40e6 / (js.length * 2 + 1))));
   while (S.undo.length > cap) S.undo.shift();
   S.redo.length = 0; syncUndo();
 }
-function restore(js) { const o = JSON.parse(js); S.points = o.p; S.objs = o.o; S.gone = o.g || []; applyGone(); reindex(); restoreView(o.v); changed(false); redraw(); syncUndo(); }
+function restore(js) { const o = JSON.parse(js); S.points = o.p; S.objs = o.o; S.gone = o.g || []; S.relay = o.r || {}; applyGone(); reindex(); restoreView(o.v); changed(false); redraw(); syncUndo(); }
 function undo() { if (!S.undo.length) return toast('لا يوجد ما يمكن التراجع عنه'); S.redo.push(stateJS()); restore(S.undo.pop()); toast('تم التراجع'); }
 function redoF() { if (!S.redo.length) return toast('لا يوجد'); S.undo.push(stateJS()); restore(S.redo.pop()); toast('تمت الإعادة'); }
 function changed(snap = true) {
@@ -434,6 +434,8 @@ function drawObjs(adj) {
   S._adj = adj;
   for (let i = 0; i < S.objs.length; i++) drawObj(S.objs[i], S.selObj === i ? '#ff4d6d' : null);
 }
+const DASHES = { dash: [9, 5], dot: [2, 5], dd: [11, 4, 2, 4] };
+const setDash = (o) => ctx.setLineDash(o && o.dash && DASHES[o.dash] ? DASHES[o.dash] : []);
 // color: لون إجباري (تحديد/معاينة) أو null للون الافتراضي
 function drawObj(o, color) {
   const light = S.set.light, lineC = color || (light ? '#c77700' : '#ffd166'), dimC = color || (light ? '#0057b8' : '#8ecbff'), lw = color ? 2.4 : 1.8;
@@ -448,11 +450,11 @@ function drawObj(o, color) {
     if (S.set.feddan) { ctx.font = `${S.set.labelPx}px sans-serif`; ctx.fillText(U.areaUnits(a), x, y + S.set.labelPx + 3); }
     ctx.textAlign = 'start'; ctx.direction = 'ltr';
   } else if (o.t === 'line' && S.show.lines && !(o.ofs && S.show.offs === false)) {
-    const P = o.v.map(res); strokePts(P, o.closed); ctx.strokeStyle = !color && o.col ? (S._adj ? S._adj(o.col) : o.col) : lineC; ctx.lineWidth = o.col && !color ? 1.2 : lw; ctx.stroke();
+    const P = o.v.map(res); strokePts(P, o.closed); ctx.strokeStyle = !color && o.col ? (S._adj ? S._adj(o.col) : o.col) : lineC; ctx.lineWidth = o.col && !color ? 1.2 : lw; setDash(o); ctx.stroke(); ctx.setLineDash([]);
   } else if (o.t === 'circle' && S.show.lines) {
-    const c = res(o.c); const [x, y] = w2s(c.x, c.y); ctx.beginPath(); ctx.arc(x, y, Math.max(0.5, o.r * S.view.s), 0, U.PI2); ctx.strokeStyle = lineC; ctx.lineWidth = lw; ctx.stroke();
+    const c = res(o.c); const [x, y] = w2s(c.x, c.y); ctx.beginPath(); ctx.arc(x, y, Math.max(0.5, o.r * S.view.s), 0, U.PI2); ctx.strokeStyle = !color && o.col ? o.col : lineC; ctx.lineWidth = lw; setDash(o); ctx.stroke(); ctx.setLineDash([]);
   } else if (o.t === 'arc' && S.show.lines) {
-    const g = objGeom(o); strokePts(g.pts, false); ctx.strokeStyle = lineC; ctx.lineWidth = lw; ctx.stroke();
+    const g = objGeom(o); strokePts(g.pts, false); ctx.strokeStyle = !color && o.col ? o.col : lineC; ctx.lineWidth = lw; setDash(o); ctx.stroke(); ctx.setLineDash([]);
   } else if (o.t === 'dim' && S.show.dims) {
     drawDim(res(o.a), res(o.b), o.off || 0, dimC);
   } else if (o.t === 'ldim' && S.show.dims) {
@@ -853,12 +855,43 @@ function hitTest(sx, sy) {
 }
 function inPoly(P, x, y) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { if (((P[i].y > y) !== (P[j].y > y)) && (x < (P[j].x - P[i].x) * (y - P[i].y) / (P[j].y - P[i].y) + P[i].x)) c = !c; } return c; }
 
+// ===== إجراءات العنصر (لون / نوع خط / حذف / نسخ / نقل / تدوير / مرآة / مقياس / طبقة) =====
+const ENT_COLORS = ['#ff4d4d', '#ff9f1c', '#ffd166', '#a7e22e', '#2fb39a', '#4cc9f0', '#4f7cff', '#b66dff', '#ff7ac3', '#ffffff', '#9aa0a6', '#000000'];
+function polyAsObj(pi) { const poly = S.D.polys[pi], v = []; for (let k = 0; k < poly.p.length; k += 2) v.push({ x: poly.p[k], y: poly.p[k + 1] }); if (poly.closed && v.length > 2 && U.dist2(v[0], v[v.length - 1]) < 1e-9) v.pop(); return { t: 'line', v, closed: !!poly.closed, col: poly.c, lay: S.D.layers[poly.L] && S.D.layers[poly.L].name }; }
+// يرجّع فهرس العنصر كرسمة (لو كان من اللوحة بيتحول لرسمة وتختفي الأصلية)
+function entAdopt(src) { if (src.oi != null) return src.oi; snapshot(); return adoptPoly(src.pi); }
+function entToolStart(name, src, adopt) {
+  hideResult(); setTool('select'); setTool(name);
+  if (adopt) { const oi = entAdopt(src); S.tool.oi = oi; S.tool.src = S.objs[oi]; S.selObj = oi; changed(false); }
+  else { S.tool.oi = src.oi != null ? src.oi : -1; S.tool.src = src.oi != null ? S.objs[src.oi] : polyAsObj(src.pi); S.selObj = src.oi != null ? src.oi : null; }
+  refreshTool(); redraw();
+}
+function entButtons(src) {
+  const isObj = src.oi != null, o = isObj ? S.objs[src.oi] : null, drawish = !isObj || ['line', 'circle', 'arc'].includes(o.t);
+  const B = [];
+  if (drawish) {
+    B.push({ t: '🎨 لون', fn: () => sheet('اللون', `<div class="swg">${ENT_COLORS.map(c => `<button class="sw" data-c="${c}" style="background:${c}"></button>`).join('')}</div><div class="acts"><button class="btn" data-c="">لون اللوحة الأصلي</button></div>`, sh => sh.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { const c = b.dataset.c; closeSheet(); const oi = entAdopt(src); if (isObj) snapshot(); if (c) S.objs[oi].col = c; else delete S.objs[oi].col; changed(); hideResult(); toast('اتغير اللون'); })) });
+    B.push({ t: '➖ نوع الخط', fn: () => sheet('نوع الخط', `<div class="acts" style="flex-direction:column">${[['', '───── متصل'], ['dash', '– – – – متقطع'], ['dot', '· · · · · نقطي'], ['dd', '–·–·– شرطة ونقطة']].map(([k, t]) => `<button class="btn" data-d="${k}" style="direction:ltr;text-align:center">${t}</button>`).join('')}</div>`, sh => sh.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { const d = b.dataset.d; closeSheet(); const oi = entAdopt(src); if (isObj) snapshot(); if (d) S.objs[oi].dash = d; else delete S.objs[oi].dash; changed(); hideResult(); toast('اتغير نوع الخط'); })) });
+  }
+  B.push({ t: '🗑 حذف', fn: () => { snapshot(); if (isObj) { S.objs.splice(src.oi, 1); S.selObj = null; } else { S.gone = S.gone || []; S.gone.push(src.pi); S.D.polys[src.pi].gone = true; } changed(); hideResult(); toast('اتحذف — «تراجع» يرجعه'); } });
+  B.push({ t: '⧉ نسخ', fn: () => entToolStart('copy', src, false) });
+  B.push({ t: '✥ نقل', fn: () => entToolStart('moveo', src, true) });
+  B.push({ t: '⟳ تدوير', fn: () => entToolStart('rotate', src, true) });
+  B.push({ t: '⇋ مرآة', fn: () => entToolStart('mirror', src, false) });
+  B.push({ t: '⤡ مقياس', fn: () => entToolStart('scale', src, true) });
+  if (!isObj && S.D) B.push({ t: '🗂 تغيير الطبقة', fn: () => {
+    const L = S.D.layers.map((l, i) => [i, l.name]); const draw = (f, sh) => { const m = L.filter(x => !f || x[1].toLowerCase().includes(f.toLowerCase())).slice(0, 60); sh.querySelector('#lyl').innerHTML = m.map(([i, n]) => `<button class="btn" data-l="${i}" style="direction:ltr;text-align:left;width:100%;margin:2px 0">${U.esc(n)}</button>`).join('') || '<p class="muted">مفيش</p>'; sh.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { const li = +b.dataset.l; closeSheet(); snapshot(); S.relay = S.relay || {}; const poly = S.D.polys[src.pi]; if (poly.L0 === undefined) poly.L0 = poly.L; S.relay[src.pi] = li; poly.L = li; changed(); hideResult(); toast('اتنقل للطبقة ' + S.D.layers[li].name); }); };
+    sheet('نقل لطبقة', `<input id="lyf" placeholder="ابحث باسم الطبقة…" dir="ltr" style="width:100%;margin-bottom:6px"><div id="lyl" style="max-height:50vh;overflow:auto"></div>`, sh => { draw('', sh); sh.querySelector('#lyf').oninput = e => draw(e.target.value, sh); });
+  } });
+  return B;
+}
 function selectAt(sx, sy) {
+  S._xbtn = null;
   const h = hitTest(sx, sy);
   S.selObj = null;
   if (h && h.pt) return pointSheet(h.pt);
   if (h) {
-    S.selObj = h.obj; const o = S.objs[h.obj]; redraw();
+    S.selObj = h.obj; const o = S.objs[h.obj]; redraw(); S._xbtn = entButtons({ oi: h.obj }); setTimeout(() => { S._xbtn = null; }, 0);
     const del = { t: 'مسح', fn: () => { snapshot(); S.objs.splice(h.obj, 1); S.selObj = null; changed(); hideResult(); } };
     if (o.t === 'line') { const P = o.v.map(res); const rows = [['الطول الكلي', fmt(U.polyPerim(P, o.closed))], ['عدد النقط', P.length]]; if (o.closed) rows.push(['المساحة', fmt(Math.abs(U.polyArea(P))) + ' م²']); P.slice(0, -1).forEach((p, i) => { if (i < 12) rows.push([`ضلع ${i + 1}`, fmt(U.dist2(p, P[i + 1])) + '  ' + fA(U.azimuth(p, P[i + 1]))]); }); return showResult('خط توصيل', rows, [del, { t: 'أبعاد الأضلاع', fn: () => { snapshot(); const v = o.v; for (let i = 0; i < v.length - 1 + (o.closed ? 1 : 0); i++) S.objs.push({ t: 'dim', a: v[i], b: v[(i + 1) % v.length], off: 0 }); changed(); } }]); }
     if (o.t === 'area') { const P = o.v.map(res); const a = Math.abs(U.polyArea(P)); return showResult('مساحة', [['المساحة', fmt(a) + ' م²'], ['بالفدان', U.areaUnits(a)], ['المحيط', fmt(U.polyPerim(P))], ['الرؤوس', P.map(p => p.pid ?? '•').join('-')]], [del, { t: 'أبعاد الأضلاع', fn: () => { snapshot(); o.v.forEach((r, i) => S.objs.push({ t: 'dim', a: r, b: o.v[(i + 1) % o.v.length], off: 0 })); changed(); } }]); }
@@ -870,6 +903,20 @@ function selectAt(sx, sy) {
     if (o.t === 'rdim') return showResult(o.dia ? 'القطر' : 'نصف القطر', [['القيمة', fmt(o.dia ? 2 * o.r : o.r)]], [del]);
     if (o.t === 'text') return showResult('نص', [['النص', U.esc(o.s)]], [del, { t: 'تعديل', fn: async () => { const v = await form('تعديل نص', [{ k: 's', label: 'النص', value: o.s }]); if (v) { snapshot(); o.s = v.s; changed(); } } }]);
   }
+  // نقطة POINT جوه اللوحة (زي ما برامج الكاد بتعرفها): اضغط عليها تطلعلك كنقطة
+  if (S.D && S.show.drawing !== false && S.show.dots !== false) {
+    const rr = snapR() * 1.2; let bd = null, bdd = 1e9;
+    for (const d of S.D.dots) { if (d.fh || !S.D.layers[d.L].visible) continue; const [x, y] = w2s(d.x, d.y); const dd = Math.hypot(x - sx, y - sy); if (dd < rr && dd < bdd) { bdd = dd; bd = d; } }
+    if (bd) {
+      S.flash = [{ x: bd.x, y: bd.y }]; redraw();
+      const rows = [['النوع', 'نقطة (POINT)'], ['الطبقة', U.esc(S.D.layers[bd.L].name)], ['E', bd.x.toFixed(3)], ['N', bd.y.toFixed(3)], ['Z', bd.z ? bd.z.toFixed(3) : '-']];
+      return showResult('نقطة من اللوحة', rows, [
+        { t: '📍 حوّلها لنقطة مساحة', pri: true, fn: () => { snapshot(); const id = nextId(); const q = { id, e: bd.x, n: bd.y, z: bd.z || 0, code: 'POINT', src: 'dwg' }; S.points.push(q); S.ptMap.set(String(id), q); reindex(); changed(); hideResult(); toast('اتضافت نقطة ' + id); } },
+        { t: '📋 نسخ الإحداثي', fn: () => { try { navigator.clipboard.writeText(`${bd.x.toFixed(3)},${bd.y.toFixed(3)}${bd.z ? ',' + bd.z.toFixed(3) : ''}`); toast('اتنسخ'); } catch (_) { } } },
+        { t: 'إخفاء الطبقة', fn: () => { S.D.layers[bd.L].visible = false; hideResult(); redraw(); } }
+      ]);
+    }
+  }
   if (S.D) {
     const [wx, wy] = s2w(sx, sy); const pi = pickPoly(S.D, wx, wy, snapR() / S.view.s);
     if (pi >= 0) {
@@ -878,6 +925,7 @@ function selectAt(sx, sy) {
       const rows = [['الطبقة', U.esc(S.D.layers[poly.L].name)], ['الطول', fmt(U.polyPerim(P, poly.closed))]];
       if (poly.closed) { const a = poly.meta && poly.meta.circle ? Math.PI * poly.meta.circle ** 2 : Math.abs(U.polyArea(P)); rows.push(['المساحة', fmt(a) + ' م²']); if (S.set.feddan) rows.push(['بالفدان', U.areaUnits(a)]); }
       if (poly.meta && poly.meta.circle) rows.push(['نصف القطر', fmt(poly.meta.circle)]);
+      S._xbtn = entButtons({ pi }); setTimeout(() => { S._xbtn = null; }, 0);
       return showResult('عنصر من اللوحة', rows, [
         { t: 'إخفاء الطبقة', fn: () => { S.D.layers[poly.L].visible = false; hideResult(); redraw(); } },
         poly.closed && { t: 'حفظ كمساحة', fn: () => { snapshot(); S.objs.push({ t: 'area', v: P.map(refOf) }); changed(); hideResult(); } }
@@ -1853,17 +1901,60 @@ function catSync() {
     b.classList.toggle('on', has || openCat === c.k);
     if (c.k === 'survey') b.classList.toggle('gps-on', !!S.gps);
   });
-  document.querySelectorAll('#panel [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === cur));
+  document.querySelectorAll('#panel [data-tool],#quick [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === cur));
   const pn = $('#panel'); if (pn) pn.style.bottom = ($('#cats').offsetHeight || 60) + 'px';
 }
 $('#panel').addEventListener('click', e => { if (e.target.closest('[data-tool],[data-act]')) setTimeout(closePanel, 0); });
 cv.addEventListener('pointerdown', () => { if (openCat) closePanel(); });
 
+// ================= أوامر ثابتة (ضغطة مطولة تثبّت/تشيل) =================
+const itemInfo = (kind, k) => { for (const c of CATS) if (c.items) { const it = c.items.find(i => i[0] === kind && i[1] === k); if (it) return it; } return null; };
+function renderQuick() {
+  const q = $('#quick'); if (!q) return; const L = (S.set.quick || []).filter(([kd, k]) => itemInfo(kd, k));
+  q.hidden = !L.length;
+  q.innerHTML = L.map(([kd, k]) => { const it = itemInfo(kd, k); return `<button ${kd === 'tool' ? `data-tool="${k}"` : `data-act="${k}"`} data-q="1" title="${it[3]}"><b>${it[2]}</b></button>`; }).join('');
+  catSync();
+}
+function flyTo(srcEl, dstRect, done) {
+  try {
+    const r = srcEl.getBoundingClientRect(), c = srcEl.cloneNode(true); c.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;z-index:99;margin:0;pointer-events:none;transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s;`;
+    document.body.appendChild(c); const dx = dstRect.left + dstRect.width / 2 - (r.left + r.width / 2), dy = dstRect.top + dstRect.height / 2 - (r.top + r.height / 2);
+    requestAnimationFrame(() => { c.style.transform = `translate(${dx}px,${dy}px) scale(.55)`; c.style.opacity = '.7'; });
+    setTimeout(() => { c.remove(); done && done(); }, 470);
+  } catch (_) { done && done(); }
+}
+async function pinToggle(el, kind, k) {
+  const it = itemInfo(kind, k); if (!it) return; const Q = (S.set.quick || []).slice(), i = Q.findIndex(x => x[0] === kind && x[1] === k);
+  if (i >= 0) {
+    if (!(await confirmBox(`إزالة «${it[3]}» من الأوامر الثابتة؟`, 'إزالة الأمر الثابت', 'إلغاء', 'تنبيه'))) return;
+    Q.splice(i, 1); S.set.quick = Q; saveSet(); renderQuick(); toast('اتشال من الأوامر الثابتة'); return;
+  }
+  if (Q.length >= 8) { toast('الحد الأقصى 8 أوامر ثابتة — شيل واحد الأول'); return; }
+  if (!(await confirmBox(`تثبيت «${it[3]}» كأمر ثابت؟ هيفضل ظاهر على شمال الشاشة تحت أزرار الزوم، وتشيله بضغطة مطولة عليه.`, 'تثبيت كأمر ثابت', 'إلغاء', 'تنبيه'))) return;
+  Q.push([kind, k]); S.set.quick = Q; saveSet(); const q = $('#quick'); q.hidden = false;
+  const before = q.lastElementChild; const slot = { left: 8, top: (before ? before.getBoundingClientRect().bottom + 6 : q.getBoundingClientRect().top), width: 40, height: 40 };
+  closePanel(); flyTo(el, slot, renderQuick); toast('اتثبت ✓');
+}
+(function () {
+  let tm = null, fired = false;
+  const hook = (root) => root.addEventListener('pointerdown', e => {
+    const b = e.target.closest('.pit,#quick button'); if (!b) return; fired = false; clearTimeout(tm);
+    const kind = b.dataset.tool ? 'tool' : 'act', k = b.dataset.tool || b.dataset.act, sx = e.clientX, sy = e.clientY;
+    const mv = ev => { if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 12) { clearTimeout(tm); } };
+    document.addEventListener('pointermove', mv, { once: false });
+    const up = () => { clearTimeout(tm); document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up); };
+    document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    tm = setTimeout(() => { fired = true; try { navigator.vibrate && navigator.vibrate(18); } catch (_) { } pinToggle(b, kind, k); }, 520);
+  });
+  hook($('#panel')); hook($('#quick'));
+  document.addEventListener('click', e => { if (fired && e.target.closest('.pit,#quick button')) { e.stopPropagation(); e.preventDefault(); fired = false; } }, true);
+  document.addEventListener('contextmenu', e => { if (e.target.closest('.pit,#quick button')) e.preventDefault(); });
+})();
 // ================= التشغيل =================
 async function checkIncoming() { const f = await N.getPendingFile(); if (f) openAny(f); }
 async function init() {
-  renderCats(); applyTheme(); resize(); setTool('select'); snapBadge(); updateEmpty();
-  await loadPJ();
+  renderCats(); renderQuick(); applyTheme(); resize(); setTool('select'); snapBadge(); updateEmpty();
+  await loadPJ(); renderQuick();
   await migrateOld();
   const incoming = await N.getPendingFile();
   showHome();
@@ -1896,7 +1987,7 @@ window.__masahBack = () => {
 
 // ================= قص • مد • Fillet =================
 // خطوط اللوحة اللي اتعدلت بتتحول لرسوماتك وتختفي من اللوحة
-function applyGone() { if (!S.D) return; const g = new Set(S.gone || []); S.D.polys.forEach((p, i) => { p.gone = g.has(i); }); }
+function applyGone() { if (!S.D) return; const g = new Set(S.gone || []), R = S.relay || {}; S.D.polys.forEach((p, i) => { p.gone = g.has(i); if (p.L0 === undefined) { if (R[i] == null) return; p.L0 = p.L; } p.L = R[i] != null && S.D.layers[R[i]] ? R[i] : p.L0; }); }
 function adoptPoly(pi) {
   const poly = S.D.polys[pi]; const v = []; for (let k = 0; k < poly.p.length; k += 2) v.push({ x: poly.p[k], y: poly.p[k + 1] });
   if (poly.closed && v.length > 2 && U.dist2(v[0], v[v.length - 1]) < 1e-9) v.pop();
@@ -4677,7 +4768,7 @@ async function saveProject(thumb) {
   clearTimeout(projT);
   const m = pjMeta(S.pid); if (!m) return;
   const hidden = S.D ? S.D.layers.filter(l => !l.visible).map(l => l.name) : [];
-  await ST.put('proj:' + S.pid, { asb: S.asb || [], points: S.points, objs: S.objs, gone: S.gone || [], view: { ...S.view }, hidden, crs: S.crs || null, show: { ...S.show }, filt: S.filt || null });
+  await ST.put('proj:' + S.pid, { asb: S.asb || [], points: S.points, objs: S.objs, gone: S.gone || [], relay: S.relay || {}, view: { ...S.view }, hidden, crs: S.crs || null, show: { ...S.show }, filt: S.filt || null });
   m.pts = S.points.length; m.objs = S.objs.length; m.dname = S.dname || m.dname;
   if (thumb) { const t = makeThumb(); if (t) m.thumb = t; }
   await savePJ();
@@ -4692,7 +4783,7 @@ function makeThumb() {
 }
 function resetState() {
   if (S.gps) gpsStop(true);
-  S.D = null; S.asb = []; S.filt = null; S.dname = ''; S.points = []; S.objs = []; S.gone = []; S.undo = []; S.redo = []; S.crs = null; S.checkPts = null;
+  S.D = null; S.asb = []; S.filt = null; S.dname = ''; S.points = []; S.objs = []; S.gone = []; S.relay = {}; S.undo = []; S.redo = []; S.crs = null; S.checkPts = null;
   S.show = { drawing: true, pts: true, dots: true, lines: true, dims: true, areas: true, txt: true, dtext: true };
   reindex(); hideResult(); setTool('select'); $('#fileName').textContent = '';
 }
@@ -4702,7 +4793,7 @@ async function openProject(id) {
   closeSheet(); hideHome(); resetState(); resize();
   S.pid = id; m.opened = Date.now(); savePJ();
   const pr = (await ST.get('proj:' + id)) || {};
-  S.asb = pr.asb || []; S.points = pr.points || []; S.objs = pr.objs || []; S.gone = pr.gone || []; S.crs = pr.crs || null; if (pr.show) Object.assign(S.show, pr.show); reindex();
+  S.asb = pr.asb || []; S.points = pr.points || []; S.objs = pr.objs || []; S.gone = pr.gone || []; S.relay = pr.relay || {}; S.crs = pr.crs || null; if (pr.show) Object.assign(S.show, pr.show); reindex();
   $('#fileName').textContent = m.name;
   let okD = !m.dname;
   if (m.dname) {

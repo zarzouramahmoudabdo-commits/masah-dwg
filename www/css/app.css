@@ -215,3 +215,15 @@ html.light #favs .fv{background:rgba(255,255,255,.95)}
 #cats{gap:0}
 .cat{flex:1 1 0;min-width:0;padding:5px 2px;font-size:10.5px;white-space:nowrap}
 .cat b{font-size:20px}
+
+#quick{position:absolute;left:8px;top:150px;display:flex;flex-direction:column;gap:6px;z-index:4}
+#quick button{width:40px;height:40px;border-radius:12px;border:1px solid var(--acc);background:rgba(29,35,43,.92);font-size:19px;color:var(--tx);padding:0;box-shadow:0 2px 8px #0006}
+#quick button.on{background:var(--acc2)}
+#quick button b{font-weight:400}
+.pit{-webkit-touch-callout:none;user-select:none}
+
+.swg{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:8px 0 12px}
+.sw{height:44px;border-radius:12px;border:2px solid #ffffff30;padding:0}
+.sw:active{transform:scale(.92)}
+#result .rb{gap:6px}
+#result .rb .btn.sm{padding:6px 9px;font-size:12.5px}
