@@ -1420,7 +1420,10 @@ function renumberAll() {
 }
 function exportSDRNumbered() {
   if (!S.points.some(p => isFinite(+p.e) && isFinite(+p.n))) return 0;
-  snapshot(); const n = renumberAll(); changed(); redraw();
+  snapshot(); const n = renumberAll();
+  const st = S.objs.length; S.objs = S.objs.filter(o => !(o.tbl && String(o.tbl).startsWith('pts:')));
+  if (S.objs.length !== st) toast('اتشال جدول النقط القديم من اللوحة (أسماؤه اتغيرت) — اطلبه تاني', 4500);
+  changed(); redraw();
   const R = S.points.map(p => ({ id: p.id, n: p.n, e: p.e, z: p.z, code: p.code && p.code !== 'MANUAL' && p.code !== 'POINT' ? p.code : '' }));
   exportData(baseName() + '-points.sdr', PT.toSDR(R), 'text/plain'); return n;
 }
@@ -3695,7 +3698,7 @@ function askReg(q) {
   m = nq.match(/(?:اخر|اول|آخر)\s*(?:ال)?نقطه\s*(?:اتضافت|اتعملت)?\s*$/);
   if (m && !DEL && !HID) { const P = /اول/.test(nq) ? S.points[0] : S.points[S.points.length - 1]; if (!P) { say2('مفيش نقط'); return true; } S.flash = P.id; zoomToXY(P.e, P.n, 12); say2(`نقطة ${P.id}`); return true; }
   // ---- تصدير النقط ----
-  if (/(?:^|\s)(?:صدر|صدّر|تصدير|نزل|حمل|ابعت|اطلع|هات|اعمل|ملف)(?![ء-ي])/.test(nq) && /(?:^|[^a-z])sdr(?:[^a-z]|$)|سدر/i.test(nq) && /نقط|نقاط/.test(nq) && !/فيلا|محاور|اكسات|متافست|اوفست|تقاطع|رئيسي/.test(nq)) {
+  if (!/جدول|كشف|توقيع|استورد|افتح|قارن|شيك/.test(nq) && /(?:^|[^a-z])sdr(?:[^a-z]|$)|سدر/i.test(nq) && /نقط|نقاط/.test(nq) && !/فيلا|محاور|اكسات|متافست|اوفست|تقاطع|رئيسي/.test(nq)) {
     const n = exportSDRNumbered(); say2(n ? `رقّمت ${n} نقطة من 1 لـ ${n} على اللوحة وجهزت ملف SDR بنفس الأرقام (تراجع بيرجّع الأرقام القديمة)` : 'مفيش نقط أصدّرها'); return true;
   }
   if (/(?:صدر|نزل|حمل|ابعت|اطلع|هات|ارفع|اعمل|ملف)\s*(?:لي)?\s*(?:ملف)?\s*(?:ال)?(?:نقط|نقاط)/.test(nq) && /(csv|سي\s*اس\s*في|اكسل|sdr|سدر|dxf|دي\s*اكس\s*اف|اوتوكاد|كاد)/i.test(nq) && !/فيلا|محاور|اكسات|متافست|اوفست|تقاطع|رئيسي/.test(nq)) {
