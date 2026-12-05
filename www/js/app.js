@@ -1231,7 +1231,7 @@ async function alignHelp(pts) {
 // ================= الجدول والطبقات =================
 function tableSheet() {
   const s = sheet(`جدول النقط (${S.points.length})`, `
-    <div class="row2"><div class="fld"><input id="tQ" placeholder="بحث برقم أو كود…"></div><div class="acts" style="margin:0"><button class="btn sm" id="tAdd">➕ نقطة يدوي</button><button class="btn sm bad" id="tClr">مسح الكل</button></div></div>
+    <div class="row2"><div class="fld"><input id="tQ" placeholder="بحث برقم أو كود…"></div><div class="acts" style="margin:0"><button class="btn sm" id="tAdd">➕ نقطة يدوي</button><button class="btn sm" id="tSdr">📡 SDR</button><button class="btn sm bad" id="tClr">مسح الكل</button></div></div>
     <table class="tbl"><thead><tr><th>رقم</th><th>N</th><th>E</th><th>Z</th><th>كود</th></tr></thead><tbody id="tB"></tbody></table><div class="muted" id="tMore"></div>`);
   const fill = () => {
     const q = s.querySelector('#tQ').value.trim().toLowerCase();
@@ -1242,6 +1242,7 @@ function tableSheet() {
   };
   s.querySelector('#tQ').oninput = fill;
   s.querySelector('#tAdd').onclick = () => addPointDialog(null);
+  s.querySelector('#tSdr').onclick = () => { const n = exportSDRNumbered(); if (n) { closeSheet(); toast(`النقط اترقمت 1 لـ ${n} على اللوحة وفي ملف SDR`, 3500); } else toast('مفيش نقط'); };
   s.querySelector('#tClr').onclick = async () => { if (await confirmBox(`مسح كل النقط (${S.points.length})؟`, 'مسح الكل')) { snapshot(); S.points = []; reindex(); changed(); } };
   fill();
 }
@@ -1409,6 +1410,20 @@ function pickOnce(promptTxt) {
 }
 
 // ================= التصدير =================
+function renumberAll() {
+  const L = S.points.filter(p => isFinite(+p.e) && isFinite(+p.n)); if (!L.length) return 0;
+  const map = new Map(); L.forEach((p, i) => map.set(String(p.id), String(i + 1)));
+  for (const o of S.objs) for (const r of [o.a, o.b, o.c, ...(o.v || [])]) if (r && r.p != null && map.has(String(r.p))) r.p = map.get(String(r.p));
+  L.forEach((p, i) => { const old = String(p.id), nw = String(i + 1); if (old !== nw) { p.was = p.was || old; if (!p.note) p.note = 'الاسم القديم ' + old; } p.id = nw; });
+  S.set.prefix = ''; S.set.nextId = L.length + 1; saveSet(); reindex();
+  return L.length;
+}
+function exportSDRNumbered() {
+  if (!S.points.some(p => isFinite(+p.e) && isFinite(+p.n))) return 0;
+  snapshot(); const n = renumberAll(); changed(); redraw();
+  const R = S.points.map(p => ({ id: p.id, n: p.n, e: p.e, z: p.z, code: p.code && p.code !== 'MANUAL' && p.code !== 'POINT' ? p.code : '' }));
+  exportData(baseName() + '-points.sdr', PT.toSDR(R), 'text/plain'); return n;
+}
 async function exportData(name, data, mime) {
   if (!N.hasPlugin()) { N.saveFile(name, data, mime); return; }
   const m = await menu('حفظ الملف: ' + name, [{ ic: '📥', t: 'حفظ في التنزيلات', sub: 'Download/Masah', v: 'save' }, { ic: '📤', t: 'مشاركة', sub: 'واتساب، درايف، إيميل…', v: 'share' }]);
@@ -1431,7 +1446,7 @@ async function exportMenu() {
   if (!m) return;
   const bn = baseName();
   if (m.v === 'csv') return exportData(bn + '-points.csv', PT.toCSV(S.points, S.set.csv, S.set.dec), 'text/csv');
-  if (m.v === 'sdr') return exportData(bn + '-points.sdr', PT.toSDR(S.points), 'text/plain');
+  if (m.v === 'sdr') { const n = exportSDRNumbered(); return n ? toast(`النقط اترقمت 1 لـ ${n} على اللوحة وفي الملف`, 3500) : toast('مفيش نقط'); }
   if (m.v === 'dxf' || m.v === 'dxfall') return exportData(bn + (m.v === 'dxfall' ? '-full' : '-survey') + '.dxf', buildDXF(m.v === 'dxfall'), 'application/dxf');
   if (m.v === 'proj') return exportData(bn + '.masah.json', JSON.stringify({ app: 'masah', v: 2, name: bn, points: S.points, objs: S.objs, dname: S.dname, crs: S.crs }), 'application/json');
   if (m.v === 'projfull') { const dw = await ST.get('dwg:' + S.pid); return exportData(bn + '.masah.json', JSON.stringify({ app: 'masah', v: 2, name: bn, points: S.points, objs: S.objs, dname: S.dname, crs: S.crs, drawing: dw ? { name: dw.name, kind: dw.kind, b64: U.b64FromBytes(toU8(dw.bytes)) } : null }), 'application/json'); }
@@ -1918,10 +1933,10 @@ const CATS = [
   { k: 'select', ic: '👆', t: 'تحديد', tool: 'select' },
   { k: 'draw', ic: '✏️', t: 'رسم', items: [['tool', 'seg', '╱', 'خط'], ['tool', 'line', '〰️', 'خط متعدد'], ['tool', 'rect', '▭', 'مستطيل'], ['tool', 'circle', '◯', 'دائرة'], ['tool', 'arc3', '◠', 'قوس'], ['tool', 'text', '🅰', 'نص'], ['tool', 'divide', '⋯', 'تقسيم'], ['tool', 'addpt', '➕', 'نقطة']] },
   { k: 'edit', ic: '📝', t: 'تحرير', items: [['tool', 'offset', '⫽', 'إزاحة Offset'], ['tool', 'trim', '✂️', 'قص Trim'], ['tool', 'extend', '↦', 'مد Extend'], ['tool', 'fillet', '⌐', 'ركن Fillet'], ['tool', 'erase', '🗑️', 'حذف'], ['tool', 'copy', '⧉', 'نسخ'], ['tool', 'moveo', '✥', 'نقل'], ['tool', 'rotate', '⟳', 'تدوير'], ['tool', 'mirror', '⇋', 'مرآة'], ['tool', 'scale', '⤡', 'مقياس'], ['tool', 'move', '📍', 'تحريك نقطة'], ['act', 'undo', '↶', 'تراجع'], ['act', 'redo', '↷', 'إعادة']] },
-  { k: 'measure', ic: '📏', t: 'قياس', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
+  { k: 'measure', ic: '📏', t: 'قياس', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'addpt', '➕', 'نقطة يدوي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
   { k: 'dim', ic: '↔️', t: 'البعد', items: [['tool', 'dim', '↗', 'محاذاة'], ['tool', 'dimlin', '↔', 'خطي'], ['tool', 'dimang', '∡', 'زاوي'], ['tool', 'dimrad', '◔', 'نصف القطر'], ['tool', 'dimdia', '⌀', 'القطر']] },
   { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'style', '🎨', 'شكل النقط']] },
-  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['act', 'asb', '📋', 'تقرير المنفذ'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
+  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'addpt', '➕', 'نقطة يدوي'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['act', 'asb', '📋', 'تقرير المنفذ'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
   { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'backup', '🛟', 'نسخة احتياطية'], ['act', 'help', '❓', 'الدليل']] }
 ];
 let openCat = null;
@@ -3681,6 +3696,9 @@ function askReg(q) {
   m = nq.match(/(?:اخر|اول|آخر)\s*(?:ال)?نقطه\s*(?:اتضافت|اتعملت)?\s*$/);
   if (m && !DEL && !HID) { const P = /اول/.test(nq) ? S.points[0] : S.points[S.points.length - 1]; if (!P) { say2('مفيش نقط'); return true; } S.flash = P.id; zoomToXY(P.e, P.n, 12); say2(`نقطة ${P.id}`); return true; }
   // ---- تصدير النقط ----
+  if (/(?:^|\s)(?:صدر|صدّر|تصدير|نزل|حمل|ابعت|اطلع|هات|اعمل|ملف)(?![ء-ي])/.test(nq) && /(?:^|[^a-z])sdr(?:[^a-z]|$)|سدر/i.test(nq) && /نقط|نقاط/.test(nq) && !/فيلا|محاور|اكسات|متافست|اوفست|تقاطع|رئيسي/.test(nq)) {
+    const n = exportSDRNumbered(); say2(n ? `رقّمت ${n} نقطة من 1 لـ ${n} على اللوحة وجهزت ملف SDR بنفس الأرقام (تراجع بيرجّع الأرقام القديمة)` : 'مفيش نقط أصدّرها'); return true;
+  }
   if (/(?:صدر|نزل|حمل|ابعت|اطلع|هات|ارفع|اعمل|ملف)\s*(?:لي)?\s*(?:ملف)?\s*(?:ال)?(?:نقط|نقاط)/.test(nq) && /(csv|سي\s*اس\s*في|اكسل|sdr|سدر|dxf|دي\s*اكس\s*اف|اوتوكاد|كاد)/i.test(nq) && !/فيلا|محاور|اكسات|متافست|اوفست|تقاطع|رئيسي/.test(nq)) {
     if (!S.points.length) { say2('مفيش نقط أصدّرها'); return true; } const bn = baseName();
     if (/sdr|سدر/i.test(nq)) exportData(bn + '-points.sdr', PT.toSDR(S.points), 'text/plain'); else if (/dxf|دي\s*اكس\s*اف|اوتوكاد|كاد/i.test(nq)) exportData(bn + '-survey.dxf', buildDXF(false), 'application/dxf'); else exportData(bn + '-points.csv', PT.toCSV(S.points, S.set.csv, S.set.dec), 'text/csv');
