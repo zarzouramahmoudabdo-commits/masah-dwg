@@ -714,6 +714,7 @@ TOOLS.addpt = {
 };
 async function addPointDialog(p) {
   const id = peekId();
+  if (!p && S.view) { const c = s2w(W / 2, H / 2); p = { x: c[0], y: c[1] }; }
   const v = await form('نقطة جديدة', [
     { type: 'row', items: [{ k: 'id', label: 'رقم النقطة', value: id, type: 'ltr' }, { k: 'code', label: 'الكود / الوصف', value: p && p.dwg ? 'POINT' : '' }] },
     { type: 'row', items: [{ k: 'e', label: 'E شرقي', value: p ? p.x.toFixed(4) : '', type: 'num' }, { k: 'n', label: 'N شمالي', value: p ? p.y.toFixed(4) : '', type: 'num' }, { k: 'z', label: 'Z منسوب', value: p && p.z != null ? (+p.z).toFixed(3) : '0', type: 'num' }] }
@@ -1230,7 +1231,7 @@ async function alignHelp(pts) {
 // ================= الجدول والطبقات =================
 function tableSheet() {
   const s = sheet(`جدول النقط (${S.points.length})`, `
-    <div class="row2"><div class="fld"><input id="tQ" placeholder="بحث برقم أو كود…"></div><div class="acts" style="margin:0"><button class="btn sm" id="tAdd">➕ نقطة</button><button class="btn sm bad" id="tClr">مسح الكل</button></div></div>
+    <div class="row2"><div class="fld"><input id="tQ" placeholder="بحث برقم أو كود…"></div><div class="acts" style="margin:0"><button class="btn sm" id="tAdd">➕ نقطة يدوي</button><button class="btn sm bad" id="tClr">مسح الكل</button></div></div>
     <table class="tbl"><thead><tr><th>رقم</th><th>N</th><th>E</th><th>Z</th><th>كود</th></tr></thead><tbody id="tB"></tbody></table><div class="muted" id="tMore"></div>`);
   const fill = () => {
     const q = s.querySelector('#tQ').value.trim().toLowerCase();
