@@ -174,6 +174,13 @@ function adoptDot(d) {
   const q = { id, e: d.x, n: d.y, z: d.z || 0, code: 'POINT', src: 'dwg', di: D.dots.indexOf(d), dx: d.x, dy: d.y }; if (t) q.ti = D.texts.indexOf(t);
   S.points.push(q); S.ptMap.set(String(id), q); return q;
 }
+function autoAdopt() {
+  const D = S.D; if (!D || !D.dots.length || S.points.some(q => q.di != null)) return;
+  const L = D.dots.filter(d => !d.ad && D.layers[d.L].visible); if (!L.length || L.length > 600) return;
+  const nt = d => { const t = dotText(d); const v = t ? parseFloat(t.s) : NaN; return isFinite(v) ? v : 1e9; }; L.sort((a, b) => nt(a) - nt(b));
+  for (const d of L) adoptDot(d); reindex(); changed();
+  toast(`اللوحة فيها ${L.length} نقطة — اتعرفت كنقط مساحة بأرقامها (تظهر في جدول النقط)`, 4500);
+}
 function addManualPt(x, y) {
   snapshot(); const id = nextId(); const q = { id, e: x, n: y, z: 0, code: 'MANUAL', src: 'يدوي' }; S.points.push(q); S.ptMap.set(String(id), q); reindex(); changed(); S.flash = [{ x, y }]; redraw(); setTimeout(() => { S.flash = null; redrawOv && redrawOv(); }, 2500); toast(`اتضافت نقطة ${id} — هتلاقيها في «جدول النقط»`, 3000); return q;
 }
@@ -4907,6 +4914,7 @@ async function openDrawingProject(f, kind) {
   const ok = await openProject(id);
   if (!ok) { await deleteProject(id, true); goHome(); return; }
   zoomTo(S.D.ext); toast(`تم فتح ${f.name} • ${S.D.polys.length.toLocaleString('en')} عنصر • ${S.D.layers.length} طبقة`);
+  setTimeout(autoAdopt, 600);
   saveProjectSoon();
 }
 const SRCV = 2;
