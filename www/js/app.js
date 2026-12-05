@@ -3860,7 +3860,8 @@ function askTables(q) {
   if (wantDim && (want.box || want.col || allDim)) {
     const ks = [(want.box || allDim) && 'box', (want.col || allDim) && 'col'].filter(Boolean);
     let reg = explicit && ax ? { x0: box.x0 - 3, x1: box.x1 + 3, y0: box.y0 - 3, y1: box.y1 + 3 } : null; let it = rectItemsFor(ks, reg); let note = '';
-    if (!reg && it.length > 500) { const V = S.view; reg = { x0: V.cx - W / 2 / V.s, x1: V.cx + W / 2 / V.s, y0: V.cy - H / 2 / V.s, y1: V.cy + H / 2 / V.s }; it = rectItemsFor(ks, reg); note = 'على اللي في الشاشة'; }
+    if (!reg && it.length > 500 && ax) { reg = { x0: box.x0 - 3, x1: box.x1 + 3, y0: box.y0 - 3, y1: box.y1 + 3 }; it = rectItemsFor(ks, reg); note = 'الفيلا الأقرب للشاشة'; }
+    if (it.length > 500 && !explicit) { const V = S.view; reg = { x0: V.cx - W / 2 / V.s, x1: V.cx + W / 2 / V.s, y0: V.cy - H / 2 / V.s, y1: V.cy + H / 2 / V.s }; it = rectItemsFor(ks, reg); note = 'على اللي في الشاشة'; }
     for (const k of ks) { const g = new Map(); it.filter(x => x.k === k).forEach(x => { const z = rSize(x.r); g.set(z, (g.get(z) || 0) + 1); }); if (!g.size) continue; const rows = [...g.entries()].sort((a, b) => b[1] - a[1]).map(([z, n]) => [z, String(n)]); rows.push(['الإجمالي', String([...g.values()].reduce((a, b) => a + b, 0))]); tabs.push({ key: k + ':' + (zone || ''), title: (k === 'box' ? 'جدول مقاسات العلب' : 'جدول مقاسات العمدان') + (note ? ' (' + note + ')' : ''), head: ['المقاس سم', 'العدد'], rows }); }
   }
   if (wantPts) {
@@ -3921,6 +3922,14 @@ function askMulti(q) {
 }
 function askMacro(q) {
   const nq = normCmd(q), qq = q.replace(/[ً-ْ]/g, '').replace(/[أإآ]/g, 'ا');
+  if (/^\s*(?:امسح|مسح|احذف|حذف|الغي|شيل|فضي|نضف)\s*(?:كل\s*(?:حاجه|شي|حاجات)|كله|الكل|كل اللي (?:اتعمل|معمول))\s*$/.test(nq)) {
+    const nP = S.points.filter(p => !p.lock).length, nO = S.objs.length;
+    if (!nP && !nO) { say('مفيش حاجة مرسومة أمسحها'); return true; }
+    confirmBox(`هتمسح ${nP} نقطة و ${nO} عنصر مرسوم (خطوط/أبعاد/جداول/نصوص)؟ لوحة الـ DWG نفسها مش هتتأثر. «تراجع» يرجعهم.`, 'امسح', 'لأ', 'مسح كل اللي اتعمل').then(ok => {
+      if (!ok) return; snapshot(); const keep = S.points.filter(p => p.lock); S.points = keep; S.ptMap.clear(); keep.forEach(p => S.ptMap.set(String(p.id), p)); S.objs = []; reindex(); changed(); redraw(); say('اتمسح — «تراجع» يرجعهم', 3500);
+    });
+    return true;
+  }
   let m = qq.match(/^\s*(?:عرف|سجل|احفظ|اعمل|انشئ)\s*(?:ال)?(?:اختصار|ماكرو)\s+(.+?)\s*[:=]\s*(.+)$/);
   if (m) { const steps = m[2].split(/\s*(?:ثم|بعدين|وبعدين|و\s*بعدين|بعد كده|وبعدها|بعدها|;|؛|\+)\s*/).map(x => x.trim()).filter(Boolean); if (!steps.length) { say('اكتب الخطوات بعد العلامة ='); return true; } S.set.mac = Object.assign({}, S.set.mac, { [m[1].trim()]: steps }); saveSet(); say(`اتحفظ الاختصار «${m[1].trim()}» (${steps.length} خطوات)`); return true; }
   m = qq.match(/^\s*(?:امسح|احذف|شيل|الغي)\s*(?:ال)?اختصار\s+(.+)$/);
