@@ -175,10 +175,11 @@ function adoptDot(d) {
   S.points.push(q); S.ptMap.set(String(id), q); return q;
 }
 function autoAdopt() {
-  const D = S.D; if (!D || !D.dots.length || S.points.some(q => q.di != null)) return;
+  const D = S.D; if (!D || !D.dots.length) return; S.set.adDone = S.set.adDone || {}; const key = S.pid || S.dname || '';
+  if (S.set.adDone[key]) return; if (S.points.some(q => q.di != null)) { S.set.adDone[key] = 1; saveSet(); return; }
   const L = D.dots.filter(d => !d.ad && D.layers[d.L].visible); if (!L.length || L.length > 600) return;
   const nt = d => { const t = dotText(d); const v = t ? parseFloat(t.s) : NaN; return isFinite(v) ? v : 1e9; }; L.sort((a, b) => nt(a) - nt(b));
-  for (const d of L) adoptDot(d); reindex(); changed();
+  for (const d of L) adoptDot(d); S.set.adDone[key] = 1; saveSet(); reindex(); changed();
   toast(`اللوحة فيها ${L.length} نقطة — اتعرفت كنقط مساحة بأرقامها (تظهر في جدول النقط)`, 4500);
 }
 function addManualPt(x, y) {
@@ -4923,6 +4924,7 @@ async function openProject(id) {
   // نسخة من حالة المشروع وقت الفتح — عشان «تجاهل التعديلات» عند الخروج
   try { S.orig = JSON.stringify({ filt: S.filt || null, points: S.points, objs: S.objs, gone: S.gone, crs: S.crs, show: S.show, hidden: S.D ? S.D.layers.filter(l => !l.visible).map(l => l.name) : [] }); } catch { S.orig = null; }
   S.dirty = false;
+  if (okD && S.D) setTimeout(autoAdopt, 600);
   return okD;
 }
 async function openDrawingProject(f, kind) {
