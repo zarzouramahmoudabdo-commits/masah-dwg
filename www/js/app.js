@@ -153,6 +153,14 @@ function zoomExtents() {
   }
   zeT = 0; zoomTo(unionExt(S.D && S.show.drawing ? S.D.ext : null, ptsExt(S.points)));
 }
+function zoomAnim() {
+  const T = S._zt; if (!T) { S._za = false; return; }
+  const V = S.view, r = T.s / V.s;
+  if (Math.abs(Math.log(r)) < 0.004) { V.s = T.s; if (!G || G.type !== 'pinch') S._zt = null; }
+  else V.s = V.s * Math.pow(r, 0.38);
+  V.cx = T.wx - (T.mx - W / 2) / V.s; V.cy = T.wy + (T.my - H / 2) / V.s; redrawView();
+  if (S._zt) requestAnimationFrame(zoomAnim); else S._za = false;
+}
 function zoomAt(sx, sy, f) {
   const [wx, wy] = s2w(sx, sy); S.view.s *= f;
   S.view.cx = wx - (sx - W / 2) / S.view.s; S.view.cy = wy + (sy - H / 2) / S.view.s; redrawView();
@@ -307,7 +315,7 @@ function render1() {
   if (S._pp) { const [px, py] = S._pp; S._pp = null; S.hover = pickAt(px, py); showCoords(S.hover); }
   const V = S.view, light = S.set.light;
   const main = ctx;
-  if (S._fast && BUF.ok) {
+  if (S._fast && BUF.ok && V.s / BUF.v.s < 3 && V.s / BUF.v.s > 0.34) {
     const B = BUF.v, k = V.s / B.s, hw = W / 2, hh = H / 2;
     const tx = hw + (B.cx - V.cx) * V.s - hw * k, ty = hh - (B.cy - V.cy) * V.s - hh * k;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = light ? '#ffffff' : '#14181e'; ctx.fillRect(0, 0, cv.width, cv.height);
@@ -1020,7 +1028,7 @@ function markMulti() { S.multiAt = Date.now(); if (G) G.multi = true; S.aim = nu
 cv.addEventListener('touchstart', e => { if (e.touches.length > 1) markMulti(); }, { passive: true });
 cv.addEventListener('touchmove', e => { if (e.touches.length > 1) markMulti(); }, { passive: true });
 cv.addEventListener('touchend', e => { if (e.touches.length >= 1 && G && G.multi) S.multiAt = Date.now(); }, { passive: true });
-cv.addEventListener('pointerdown', e => {
+cv.addEventListener('pointerdown', e => { S._zt = null;
   // أول إصبع (primary) = بداية لمسة جديدة: امسح أي أصابع عالقة من لمسة قبلها (ده كان بيخلي اللوحة متتحركش بعد الزوم)
   if (e.isPrimary) { ptrs.clear(); G = null; } else { const now = Date.now(); for (const [id, q] of [...ptrs]) if (now - (q.t || 0) > 3000) ptrs.delete(id); }
   try { cv.setPointerCapture(e.pointerId); } catch (_) { } S.lastPtr = e.pointerType;
@@ -1028,6 +1036,7 @@ cv.addEventListener('pointerdown', e => {
   if (ptrs.size === 2) {
     const [a, b] = [...ptrs.values()];
     markMulti();
+    S._zt = null;
     G = { type: 'pinch', multi: true, d0: Math.hypot(a.x - b.x, a.y - b.y), m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: { ...S.view } };
     S.aim = null; S.hover = null; redraw();
   } else if (ptrs.size === 1) {
@@ -1048,7 +1057,7 @@ cv.addEventListener('pointermove', e => {
     const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const v0 = G.v0; const s = v0.s * Math.pow(d / (G.d0 || 1), +S.set.zoomGain || 2.1);
     const wx = v0.cx + (G.m0.x - W / 2) / v0.s, wy = v0.cy - (G.m0.y - H / 2) / v0.s;
-    S.view.s = s; S.view.cx = wx - (m.x - W / 2) / s; S.view.cy = wy + (m.y - H / 2) / s; redrawView(); return;
+    S._zt = { s, wx, wy, mx: m.x, my: m.y }; if (!S._za) { S._za = true; requestAnimationFrame(zoomAnim); } return;
   }
   if (G.type === 'pan' || (G.type === 'single')) {
     const mv = Math.hypot(x - G.x0, y - G.y0);
