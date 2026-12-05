@@ -315,7 +315,7 @@ function render1() {
   if (S._pp) { const [px, py] = S._pp; S._pp = null; S.hover = pickAt(px, py); showCoords(S.hover); }
   const V = S.view, light = S.set.light;
   const main = ctx;
-  if (S._fast && BUF.ok && V.s / BUF.v.s < 3 && V.s / BUF.v.s > 0.34) {
+  if (S._fast && BUF.ok && V.s / BUF.v.s < 1.6 && V.s / BUF.v.s > 0.62) {
     const B = BUF.v, k = V.s / B.s, hw = W / 2, hh = H / 2;
     const tx = hw + (B.cx - V.cx) * V.s - hw * k, ty = hh - (B.cy - V.cy) * V.s - hh * k;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = light ? '#ffffff' : '#14181e'; ctx.fillRect(0, 0, cv.width, cv.height);
