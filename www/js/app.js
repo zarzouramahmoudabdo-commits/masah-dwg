@@ -3848,20 +3848,20 @@ function askTables(q) {
         const G = L.filter(o => (/^[A-Za-z]/.test(String(o.ofs.lbl)) ? 'L' : 'N') === fam); if (!G.length) continue;
         const a0 = G[0].v[0], b0 = G[0].v[1], dl = Math.hypot(b0.x - a0.x, b0.y - a0.y) || 1, nx = -(b0.y - a0.y) / dl, ny = (b0.x - a0.x) / dl;
         const pos = o => { const m = { x: (o.v[0].x + o.v[1].x) / 2, y: (o.v[0].y + o.v[1].y) / 2 }; return (m.x - a0.x) * nx + (m.y - a0.y) * ny; };
-        const nm = o => `${o.ofs.lbl}${o.ofs.v ? ' (' + fmt(o.ofs.v) + ')' : ''}`;
+        const nm = o => o.ofs.nm || `${o.ofs.lbl}${o.ofs.v ? ' (' + fmt(o.ofs.v) + ')' : ''}`;
         const A = G.map(o => ({ o, p: pos(o) })).sort((x, y) => x.p - y.p); let c = 0;
         for (let i = 1; i < A.length; i++) { const d = A[i].p - A[i - 1].p; c += d; rows.push([nm(A[i - 1].o), nm(A[i].o), f3(d), f3(c)]); }
         if (A.length > 1) rows.push([fam === 'L' ? 'إجمالي الحروف' : 'إجمالي الأرقام', '', f3(c), '']); else rows.push([nm(A[0].o), '(محور واحد)', '', '']);
       }
-      if (rows.length) tabs.push({ key: 'off:' + z, title: 'مسافات المحاور المتأفستة' + (z ? ' - فيلا ' + z : ''), head: ['من', 'إلى', 'المسافة م', 'تراكمي'], rows });
+      if (rows.length) tabs.push({ key: 'off:' + z, title: 'جدول مسافات المحاور المتأفستة (أوفست)' + (z ? ' - فيلا ' + z : ''), head: ['من', 'إلى', 'المسافة م', 'تراكمي'], rows });
     }
   }
-  if (wantDim && (want.ax || allDim) && (!wOff || wMain)) { if (ax) { const rows = []; let c = 0; for (const r of ax.sl) { c += r.d; rows.push([r.a, r.b, f3(r.d), f3(c)]); } rows.push(['إجمالي الحروف', '', f3(c), '']); let c2 = 0; for (const r of ax.sn) { c2 += r.d; rows.push([r.a, r.b, f3(r.d), f3(c2)]); } rows.push(['إجمالي الأرقام', '', f3(c2), '']); tabs.push({ key: 'ax:' + (zone || ''), title: 'مسافات المحاور' + (zone ? ' - فيلا ' + zone : ''), head: ['من', 'إلى', 'المسافة م', 'تراكمي'], rows }); } else if (want.ax) { say('مش لاقي محاور في اللوحة'); return true; } }
+  if (wantDim && (want.ax || allDim) && (!wOff || wMain)) { if (ax) { const rows = []; let c = 0; for (const r of ax.sl) { c += r.d; rows.push([r.a, r.b, f3(r.d), f3(c)]); } rows.push(['إجمالي الحروف', '', f3(c), '']); let c2 = 0; for (const r of ax.sn) { c2 += r.d; rows.push([r.a, r.b, f3(r.d), f3(c2)]); } rows.push(['إجمالي الأرقام', '', f3(c2), '']); tabs.push({ key: 'ax:' + (zone || ''), title: 'جدول مسافات المحاور الرئيسية (الأصلية)' + (zone ? ' - فيلا ' + zone : ''), head: ['من', 'إلى', 'المسافة م', 'تراكمي'], rows }); } else if (want.ax) { say('مش لاقي محاور في اللوحة'); return true; } }
   if (wantDim && (want.box || want.col || allDim)) {
     const ks = [(want.box || allDim) && 'box', (want.col || allDim) && 'col'].filter(Boolean);
     let reg = explicit && ax ? { x0: box.x0 - 3, x1: box.x1 + 3, y0: box.y0 - 3, y1: box.y1 + 3 } : null; let it = rectItemsFor(ks, reg); let note = '';
     if (!reg && it.length > 500) { const V = S.view; reg = { x0: V.cx - W / 2 / V.s, x1: V.cx + W / 2 / V.s, y0: V.cy - H / 2 / V.s, y1: V.cy + H / 2 / V.s }; it = rectItemsFor(ks, reg); note = 'على اللي في الشاشة'; }
-    for (const k of ks) { const g = new Map(); it.filter(x => x.k === k).forEach(x => { const z = rSize(x.r); g.set(z, (g.get(z) || 0) + 1); }); if (!g.size) continue; const rows = [...g.entries()].sort((a, b) => b[1] - a[1]).map(([z, n]) => [z, String(n)]); rows.push(['الإجمالي', String([...g.values()].reduce((a, b) => a + b, 0))]); tabs.push({ key: k + ':' + (zone || ''), title: (k === 'box' ? 'مقاسات العلب' : 'مقاسات العمدان') + (note ? ' (' + note + ')' : ''), head: ['المقاس سم', 'العدد'], rows }); }
+    for (const k of ks) { const g = new Map(); it.filter(x => x.k === k).forEach(x => { const z = rSize(x.r); g.set(z, (g.get(z) || 0) + 1); }); if (!g.size) continue; const rows = [...g.entries()].sort((a, b) => b[1] - a[1]).map(([z, n]) => [z, String(n)]); rows.push(['الإجمالي', String([...g.values()].reduce((a, b) => a + b, 0))]); tabs.push({ key: k + ':' + (zone || ''), title: (k === 'box' ? 'جدول مقاسات العلب' : 'جدول مقاسات العمدان') + (note ? ' (' + note + ')' : ''), head: ['المقاس سم', 'العدد'], rows }); }
   }
   if (wantPts) {
     let P = S.points.slice(); if (explicit && zone) { const z = String(zone); P = P.filter(p => new RegExp(`@${z}(?:_\\d+)?$`).test(String(p.id)) || (p.e >= box.x0 - 2 && p.e <= box.x1 + 2 && p.n >= box.y0 - 2 && p.n <= box.y1 + 2)); }
@@ -3872,7 +3872,13 @@ function askTables(q) {
   }
   if (!tabs.length) { say('مش لاقي بيانات للجدول ده'); return true; }
   snapshot(); const keys = new Set(tabs.map(t => t.key)); S.objs = S.objs.filter(o => !(o.tbl && keys.has(o.tbl)));
-  const gap = th * 2; let ax0 = box.x1 + Math.max(2, bw * 0.06), ay = box.y1; let ub = { x0: ax0, x1: ax0, y0: ay, y1: ay };
+  const gap = th * 2;
+  // أبعد نقطة يمينية فيها رسم حوالين الفيلا (فقاعات المحاور والأبعاد والنصوص) — الجدول يبدأ بعدها بمسافة واضحة
+  let mx = box.x1; { const m = Math.max(bw, box.y1 - box.y0) * 0.4 + 5, X0 = box.x0 - m, X1 = box.x1 + m, Y0 = box.y0 - m, Y1 = box.y1 + m, tk = (x, y) => { if (x >= X0 && x <= X1 && y >= Y0 && y <= Y1 && x > mx) mx = x; };
+    if (D) { for (const p of D.polys) { if (p.gone) continue; const a = p.p; for (let k = 0; k < a.length; k += 2) tk(a[k], a[k + 1]); } for (const t of D.texts) if (!t.fh) tk(t.x + String(t.s).length * t.h * 0.6, t.y); for (const d of D.dots) tk(d.x, d.y); }
+    for (const o of S.objs) { if (o.tbl) continue; for (const v of (o.v || [])) tk(v.x, v.y); if (o.x != null) tk(o.x, o.y); }
+    for (const p of S.points) tk(p.e, p.n); }
+  let ax0 = mx + Math.max(6, bw * 0.15), ay = box.y1; let ub = { x0: ax0, x1: ax0, y0: ay, y1: ay };
   { let lowY = null; for (const o of S.objs) if (o.tbl && o.t === 'line' && o.v[0].x >= ax0 - 0.5 && o.v[0].x <= ax0 + bw * 0.5 + 40) for (const v of o.v) if (v.y <= box.y1 + 1 && v.y >= box.y1 - 4000) lowY = lowY == null ? v.y : Math.min(lowY, v.y); if (lowY != null) ay = Math.min(ay, lowY - gap * 1.5); }
   const topY = ay;
   for (const t of tabs) {
@@ -4256,13 +4262,14 @@ function offsetAxes(c) {
     const o = { t: 'line', v: mk(sg[0]), ofs: { lbl: e.lbl, v: e.off.v, z: c.zone || villaName(RR.g, RR.a.x, RR.a.y) || '' } }; S.objs.push(o); made.push({ e, a, o, sg, i: 0, mk });
   }
   if (!made.length) return toast('مش لاقي المحور');
+  const setNm = m => { try { m.o.ofs.nm = offName(m, RR.g); } catch (_) { } }; made.forEach(setNm);
   changed();
   { const bx = made.flatMap(m => m.o.v); const xs = bx.map(p => p.x), ys = bx.map(p => p.y); S.flash = null; zoomToXY((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.3); }
   const zid = c.zone || villaName(RR.g, RR.a.x, RR.a.y);
   const pts = auto => { const list = offIsects(made, RR, zid); if (!list.length) return toast('مفيش محاور بتقطع خط الأوفست'); const opts = { code: 'AXOFF', src: 'أوفست محاور', file: 'offset' + (zid ? '_' + zid : ''), undo: true, sdr: WANT_SDR.test(normCmd(c.raw || '')) }; if (auto) { addPtsList(list, opts.code, opts.src); opts.added = true; opts.undoPts = true; } showPtsTable(`📍 نقط تقاطع الأوفست${c.zone ? zTxt(c.zone, c.zMem) : zTxt(zid, 'scr')}`, list, made.length <= 4 ? made.map(m => [`محور \u2066${m.e.lbl}\u2069`, `${fmtN(m.e.off.v)} م ${sideName(m.e, m.a, m.sg[m.i % m.sg.length], RR.g)}`]) : [['خطوط الأوفست', String(made.length)]], opts); };
   if (/نقط|نقاط|تقاطع|بوينت|point/i.test(normCmd(c.raw || '')) || WANT_SDR.test(normCmd(c.raw || ''))) return pts(true);
   const show = () => showResult(`📏 أوفست${c.zone ? zTxt(c.zone, c.zMem) : zTxt(zid, 'scr')}`, (made.length > 6 ? [['عدد الخطوط', `${made.length} محور • ${fmtN(made[0].e.off.v)} م ${made[0].e.off.dir === 'in' ? 'لجوه' : made[0].e.off.dir === 'out' ? 'لبره' : ''}`]] : made.map(m => [`محور ${m.e.lbl}`, `${fmtN(m.e.off.v)} م ${sideName(m.e, m.a, m.sg[m.i % m.sg.length], RR.g)}${m.e.off.dflt ? ' (اعتبرتها 1 م)' : ''}`])),
-    [{ t: 'تمام', pri: true, fn: hideResult }, { t: '📍 نقط على التقاطعات', fn: () => pts(false) }, ...made.filter(m => m.sg.length > 1).map(m => ({ t: `⇄ ناحية ${m.e.lbl} التانية`, fn: () => { m.i++; m.o.v = m.mk(m.sg[m.i % m.sg.length]); changed(); show(); } })), { t: '↶ تراجع', fn: () => { undo(); hideResult(); } }]);
+    [{ t: 'تمام', pri: true, fn: hideResult }, { t: '📍 نقط على التقاطعات', fn: () => pts(false) }, ...made.filter(m => m.sg.length > 1).map(m => ({ t: `⇄ ناحية ${m.e.lbl} التانية`, fn: () => { m.i++; m.o.v = m.mk(m.sg[m.i % m.sg.length]); setNm(m); changed(); show(); } })), { t: '↶ تراجع', fn: () => { undo(); hideResult(); } }]);
   show();
 }
 // ================= إضافات المحاور: آخر فيلا / نقطة برقمها / جدول توقيع / مراجعة / أقطار / أوامر جماعية / بحث نصوص =================
