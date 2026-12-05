@@ -469,8 +469,8 @@ function drawObj(o, color) {
     const s0 = o.dia ? { x: c.x - o.r * Math.cos(o.ang), y: c.y - o.r * Math.sin(o.ang) } : c;
     drawDimRaw(s0, e, s0, e, (o.dia ? '⌀ ' : 'R ') + fmt(o.dia ? o.r * 2 : o.r), dimC, !o.dia);
   } else if (o.t === 'text' && S.show.txt) {
-    const [x, y] = w2s(o.x, o.y); const hp = Math.max(6, o.h * S.view.s);
-    if (hp > 2000) return;
+    const [x, y] = w2s(o.x, o.y); const hp = o.h * S.view.s;
+    if (hp > 2000 || hp < 3.5) return;
     ctx.save(); ctx.translate(x, y); ctx.rotate(-(o.rot || 0)); ctx.font = `${hp}px sans-serif`; ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = color || (light ? '#222' : '#ffffff'); ctx.direction = 'rtl'; ctx.textAlign = 'right';
     ctx.fillText(o.s, 0, 0); ctx.restore(); ctx.textAlign = 'start';
