@@ -189,14 +189,14 @@ function res(r) {
   if (r.p != null) { const q = S.ptMap.get(r.p); if (q) return { x: q.e, y: q.n, z: q.z, pid: q.id }; }
   return { x: r.x, y: r.y, z: r.z };
 }
-function peekId() { let n = S.set.nextId || 1; while (S.ptMap.has(S.set.prefix + n)) n++; return S.set.prefix + n; }
-function nextId() {
-  let n = S.set.nextId || 1;
-  const used = S.ptMap;
-  while (used.has(S.set.prefix + n)) n++;
-  S.set.nextId = n + 1; saveSet();
-  return S.set.prefix + n;
+function seqStart() {
+  if (!S.points.length) { S.set.prefix = ''; return 1; }
+  const pre = S.set.prefix || ''; let mx = 0;
+  for (const p of S.points) { const id = String(p.id); if (id.startsWith(pre)) { const r = id.slice(pre.length); if (/^\d+$/.test(r) && +r > mx) mx = +r; } }
+  return mx + 1;
 }
+function peekId() { let n = seqStart(); while (S.ptMap.has((S.set.prefix || '') + n)) n++; return (S.set.prefix || '') + n; }
+function nextId() { const id = peekId(); S.set.nextId = (+id.slice((S.set.prefix || '').length) || 0) + 1; saveSet(); return id; }
 function addPoint(p) {
   const id = String(p.id ?? nextId());
   const ex = S.ptMap.get(id);
@@ -1525,7 +1525,6 @@ async function settingsSheet() {
       <div class="fld"><label>صيغة الزوايا</label><select data-k="ang"><option value="dms" ${S.set.ang === 'dms' ? 'selected' : ''}>درجات دقائق ثواني</option><option value="deg" ${S.set.ang === 'deg' ? 'selected' : ''}>درجات عشرية</option><option value="gon" ${S.set.ang === 'gon' ? 'selected' : ''}>جراد</option></select></div>
       <div class="fld"><label>ترتيب تصدير CSV</label><select data-k="csv">${['PNEZD', 'PENZD', 'NEZ', 'ENZ'].map(o => `<option ${S.set.csv === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
       <div class="fld"><label>حجم خط الأرقام</label><select data-k="labelPx">${[10, 12, 14, 16, 18].map(o => `<option ${S.set.labelPx == o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
-      <div class="fld"><label>الرقم التالي للنقط</label><input data-k="nextId" dir="ltr" inputmode="numeric" value="${S.set.nextId}"></div>
     </div>
     <label class="chk"><input type="checkbox" id="stSnap" ${S.set.snapOn ? 'checked' : ''}> 🧲 تشغيل الالتقاط (OSNAP)</label>
     <div class="menu" style="margin:6px 0"><button id="stSnapM">🧲 <span>أنواع الالتقاط<small>نهاية / منتصف / تقاطع …</small></span></button></div>
