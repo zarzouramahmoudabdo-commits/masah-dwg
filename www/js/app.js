@@ -1045,7 +1045,7 @@ cv.addEventListener('pointermove', e => {
   }
   if (G.type === 'pinch' && ptrs.size >= 2) {
     const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    const v0 = G.v0; const s = v0.s * Math.pow(d / (G.d0 || 1), 1.75);
+    const v0 = G.v0; const s = v0.s * Math.pow(d / (G.d0 || 1), 2.7);
     const wx = v0.cx + (G.m0.x - W / 2) / v0.s, wy = v0.cy - (G.m0.y - H / 2) / v0.s;
     S.view.s = s; S.view.cx = wx - (m.x - W / 2) / s; S.view.cy = wy + (m.y - H / 2) / s; redrawView(); return;
   }
