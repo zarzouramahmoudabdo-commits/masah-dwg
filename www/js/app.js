@@ -1046,7 +1046,7 @@ cv.addEventListener('pointermove', e => {
   }
   if (G.type === 'pinch' && ptrs.size >= 2) {
     const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    const v0 = G.v0; const s = v0.s * Math.pow(d / (G.d0 || 1), 2.7);
+    const v0 = G.v0; const s = v0.s * Math.pow(d / (G.d0 || 1), +S.set.zoomGain || 2.1);
     const wx = v0.cx + (G.m0.x - W / 2) / v0.s, wy = v0.cy - (G.m0.y - H / 2) / v0.s;
     S.view.s = s; S.view.cx = wx - (m.x - W / 2) / s; S.view.cy = wy + (m.y - H / 2) / s; redrawView(); return;
   }
@@ -1527,6 +1527,7 @@ async function settingsSheet() {
     <div class="row2">
       <div class="fld"><label>عدد العلامات العشرية</label><select data-k="dec">${[0, 1, 2, 3, 4].map(n => `<option ${S.set.dec == n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="fld"><label>صيغة الزوايا</label><select data-k="ang"><option value="dms" ${S.set.ang === 'dms' ? 'selected' : ''}>درجات دقائق ثواني</option><option value="deg" ${S.set.ang === 'deg' ? 'selected' : ''}>درجات عشرية</option><option value="gon" ${S.set.ang === 'gon' ? 'selected' : ''}>جراد</option></select></div>
+      <div class="fld"><label>سرعة الزوم بالإصبعين</label><select data-k="zoomGain">${[[1.3, 'هادي'], [1.75, 'متوسط-هادي'], [2.1, 'متوسط (الافتراضي)'], [2.7, 'سريع']].map(o => `<option value="${o[0]}" ${(+S.set.zoomGain || 2.1) === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>
       <div class="fld"><label>ترتيب تصدير CSV</label><select data-k="csv">${['PNEZD', 'PENZD', 'NEZ', 'ENZ'].map(o => `<option ${S.set.csv === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
       <div class="fld"><label>حجم خط الأرقام</label><select data-k="labelPx">${[10, 12, 14, 16, 18].map(o => `<option ${S.set.labelPx == o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
     </div>
@@ -1551,7 +1552,7 @@ async function settingsSheet() {
     box.querySelector('#apkUp').onclick = () => UP.doInstallApk(u.url, toast); }).catch(() => { });
   s.querySelectorAll('[data-k]').forEach(i => i.onchange = () => {
     const k = i.dataset.k; let v = i.type === 'checkbox' ? i.checked : i.value;
-    if (['dec', 'labelPx', 'ptSize', 'nextId'].includes(k)) v = +v || 0;
+    if (['dec', 'labelPx', 'ptSize', 'nextId', 'zoomGain'].includes(k)) v = +v || 0;
     S.set[k] = v; saveSet(); applyTheme(); redraw();
   });
   const ap = s.querySelector('#apkUp'); if (ap) ap.onclick = () => UP.doInstallApk(upd.url, toast);
