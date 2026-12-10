@@ -1,12 +1,12 @@
 // تحويل بيانات اللوحة إلى نموذج عرض + فهرس مكاني + الالتقاط (OSNAP)
 import { aciRGB, rgbHex, closestOnSeg, lineIntersect, PI2, RAD } from './util.js';
 
-const MAX_VERTS = 3_000_000;
+const MAXV = () => (typeof globalThis !== 'undefined' && globalThis.__MAXV) || 3_000_000;
 
 export function buildDrawing(src) {
   const D = {
     layers: [], layerIdx: new Map(), polys: [], texts: [], snaps: [], dots: [],
-    groups: new Map(), ext: null, origin: { x: 0, y: 0 }, verts: 0
+    groups: new Map(), ext: null, origin: { x: 0, y: 0 }, verts: 0, types: {}
   };
   const deg = src.angDeg;
   const A = v => (deg ? (+v || 0) * RAD : (+v || 0));
@@ -39,8 +39,8 @@ export function buildDrawing(src) {
   const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
   const tp = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 
-  function addPoly(li, col, local, closed, m, meta) {
-    if (local.length < 4 || D.verts > MAX_VERTS) return;
+  function addPoly(li, col, local, closed, m, meta, force) {
+    if (local.length < 4 || (!force && D.verts > MAXV()) || D.verts > MAXV() * 2) return;
     const pts = new Float64Array(local.length);
     for (let k = 0; k < local.length; k += 2) { const [x, y] = tp(m, local[k], local[k + 1]); pts[k] = x; pts[k + 1] = y; }
     if (!isFinite(pts[0]) || !isFinite(pts[1])) return;
@@ -67,8 +67,23 @@ export function buildDrawing(src) {
   }
   const pt = p => p ? [+(p.x ?? p[0]) || 0, +(p.y ?? p[1]) || 0] : null;
 
+  // حدود البلوك (مستطيل) — بديل خفيف للبلوكات لما نعدي السقف
+  const bmemo = new Map();
+  const bbox = (nm, depth = 0) => {
+    if (bmemo.has(nm)) return bmemo.get(nm); const B = blocks[nm]; if (!B || depth > 4) return null; bmemo.set(nm, null);
+    let x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300; const add = (x, y) => { if (isFinite(x) && isFinite(y)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } };
+    for (const be of B.entities || []) {
+      const t = String(be.type || '').toUpperCase();
+      if (t === 'LINE') { const a = pt(be.startPoint || be.start), b = pt(be.endPoint || be.end); if (a && b) { add(a[0], a[1]); add(b[0], b[1]); } }
+      else if (t === 'LWPOLYLINE' || t.startsWith('POLYLINE')) { for (const v of be.vertices || be.points || []) add(+(v.x ?? v[0]), +(v.y ?? v[1])); }
+      else if (t === 'CIRCLE' || t === 'ARC') { const c = pt(be.center), r = +be.radius || 0; if (c) { add(c[0] - r, c[1] - r); add(c[0] + r, c[1] + r); } }
+      else if (t === 'INSERT' || t === 'MINSERT') { const n2 = be.name ?? be.blockName ?? be.block; const b2 = bbox(n2, depth + 1), ip = pt(be.insertionPoint || be.position); if (b2 && ip) { const sx = be.xScale ?? 1, sy = be.yScale ?? 1; add(ip[0] + b2[0] * sx, ip[1] + b2[1] * sy); add(ip[0] + b2[2] * sx, ip[1] + b2[3] * sy); } else if (ip) add(ip[0], ip[1]); }
+    }
+    const r = x1 >= x0 ? [x0, y0, x1, y1] : null; bmemo.set(nm, r); return r;
+  };
   function emit(e, m, depth, blockCol, parentLayer) {
-    if (!e || D.verts > MAX_VERTS) return;
+    if (!e) return;
+    if (D.verts > MAXV()) { const t0 = String(e.type || '').toUpperCase(); if (t0 !== 'INSERT' && t0 !== 'MINSERT') return; }
     // عناصر مخفية (Invisible) زي الأوتوكاد ما بيعرضهاش
     if (e.invisible === true || e.invisible === 1 || e.isInvisible === true || e.visible === false || e.isVisible === false) return;
     let lname = e.layer ?? e.layerName;
@@ -77,6 +92,7 @@ export function buildDrawing(src) {
     const li = layerOf(lname);
     const col = colorOf(e, li, blockCol);
     const t = String(e.type || '').toUpperCase();
+    (D.types[t] = D.types[t] || [0, 0])[0]++;
     switch (t) {
       case 'LINE': {
         const a = pt(e.startPoint || e.start), b = pt(e.endPoint || e.end); if (!a || !b) return;
@@ -203,15 +219,44 @@ export function buildDrawing(src) {
             mm = mul([1, 0, 0, 1, ox * Math.cos(r) - oy * Math.sin(r), ox * Math.sin(r) + oy * Math.cos(r)], im);
           }
           const M = mul(m, mm);
+          if (D.verts > MAXV() && t !== 'DIMENSION') { const bx = bbox(nm); if (bx && bx[2] > bx[0] && bx[3] > bx[1]) { addPoly(li, col, [bx[0], bx[1], bx[2], bx[1], bx[2], bx[3], bx[0], bx[3]], true, M, undefined, true); D.boxed = (D.boxed || 0) + 1; } continue; }
           for (const be of B.entities) emit(be, M, depth + 1, col, li);
         }
         if (e.attribs) for (const at of e.attribs) emit({ ...at, type: 'TEXT', _attr: true }, m, depth + 1, col, li);
         break;
       }
-      default: break;
+      default: D.types[t][1]++; break;
     }
   }
-  for (const e of src.entities || []) emit(e, I, 0, null, null);
+  // ترتيب التحميل: الخفيف الأول والبلوكات التقيلة المتكررة (بيوت مثلاً) آخر حاجة،
+  // عشان لو وصلنا لسقف النقط ميضيعش الطرق والخطوط وتتقص تفاصيل البلوكات بس
+  const wmemo = new Map();
+  const weigh = (nm, depth = 0) => {
+    if (wmemo.has(nm)) return wmemo.get(nm); const B = blocks[nm]; if (!B || depth > 6) return 0; wmemo.set(nm, 0); let w = 0;
+    for (const be of B.entities || []) {
+      const t = String(be.type || '').toUpperCase();
+      if (t === 'LWPOLYLINE' || t === 'POLYLINE' || t === 'POLYLINE2D' || t === 'POLYLINE3D') w += (be.vertices ? be.vertices.length : 4) + 1;
+      else if (t === 'LINE') w += 2; else if (t === 'CIRCLE') w += 40; else if (t === 'ARC') w += 20; else if (t === 'ELLIPSE' || t === 'SPLINE') w += 40;
+      else if (t === 'INSERT' || t === 'MINSERT') { const n2 = be.name ?? be.blockName ?? be.block ?? (be.blockRecord && be.blockRecord.name); w += weigh(n2, depth + 1) * Math.max(1, (be.columnCount || 1) * (be.rowCount || 1)); }
+    }
+    wmemo.set(nm, w); return w;
+  };
+  const ents = src.entities || []; const light = [], ins = [];
+  D.srcTop = {}; for (const e of ents) { const k = String(e.type || '?').toUpperCase(); D.srcTop[k] = (D.srcTop[k] || 0) + 1; }
+  D.srcInfo = { blocks: Object.keys(blocks).length, srcKeys: Object.keys(src).slice(0, 20).join(','), layouts: src.layouts ? Object.keys(src.layouts).length : 0, xref: Object.entries(blocks).filter(([, b]) => b && (b.xref || b.isXref || b.xrefPath || b.path)).map(([k]) => k).slice(0, 8) };
+  for (const e of ents) {
+    const t = String(e.type || '').toUpperCase();
+    if (t === 'INSERT' || t === 'MINSERT') { const nm = e.name ?? e.blockName ?? e.block ?? (e.blockRecord && e.blockRecord.name); const w = weigh(nm) * Math.max(1, (e.columnCount || 1) * (e.rowCount || 1)); ins.push([w, e]); continue; }
+    light.push(e);
+  }
+  // الأول العناصر المباشرة (خطوط، بوليلاين...) وبعدها البلوكات من الأخف للأتقل
+  let sk = 0;
+  for (const e of light) { if (D.verts > MAXV()) { sk++; continue; } emit(e, I, 0, null, null); }
+  ins.sort((a, b) => a[0] - b[0]);
+  let hv = 0; for (const [w, e] of ins) { emit(e, I, 0, null, null); if (w > 4000 && D.verts <= MAXV()) hv++; }
+  if (sk) D.truncated = (D.truncated || 0) + sk;
+  const nh = ins.filter(x => x[0] > 4000).length;
+  if (nh) D.heavy = { n: nh, shown: hv };
 
   // الامتداد: نختار التجمع الرئيسي للرسم ونتجاهل العناصر البعيدة الشاذة
   let xs = [], ys = [];
