@@ -912,6 +912,81 @@ TOOLS.divide = {
   },
   draw(t) { rubber(t.picks, S.hover); markPicks(t.picks); }
 };
+TOOLS.zdist = {
+  prompt: t => !t.src ? 'اضغط على الخط أو القوس أو الدايرة اللي عليه النقطتين' : !t.a ? 'اضغط نقطة البداية (اللي عليها منسوب)' : 'اضغط نقطة النهاية',
+  pick(t, p) {
+    if (!t.src) { const [sx, sy] = tapXY(p); const g = geomAt(sx, sy); if (!g) return toast('اضغط على خط أو قوس أو دايرة'); t.src = g; t.path = zdPath(g); return; }
+    const q = zdProj(t.path, p); if (!q) return toast('مش عارف أحط النقطة على الخط');
+    const z0 = (p.k === 'pnt' && isFinite(parseFloat(p.z)) && +p.z !== 0) ? +p.z : zdNear(q.x, q.y);
+    const pt = { ...q, z: z0, from: p.k === 'pnt' ? 'من النقطة' : (z0 != null ? 'من اللوحة' : null) };
+    if (!t.a) { t.a = pt; refreshTool(); return; }
+    t.b = pt; zdDo(t);
+  },
+  buttons: t => [t.src && { t: 'إلغاء الاختيار', fn: () => { t.src = t.a = t.b = null; refreshTool(); } }],
+  draw(t) {
+    if (t.src) { strokePts(t.src.pts, t.src.closed); ctx.strokeStyle = '#ff4d6d'; ctx.lineWidth = 2.5; ctx.stroke(); }
+    markPicks([t.a, t.b].filter(Boolean));
+  }
+};
+function zdPath(g) {
+  const P = g.pts.filter((q, i) => !i || U.dist2(g.pts[i - 1], q) > 1e-9); const closed = g.closed && P.length > 2;
+  if (closed && U.dist2(P[0], P[P.length - 1]) < 1e-9) P.pop();
+  const Q = closed ? [...P, P[0]] : P; const cum = [0]; for (let i = 1; i < Q.length; i++) cum.push(cum[i - 1] + U.dist2(Q[i - 1], Q[i]));
+  return { Q, cum, L: cum[cum.length - 1], closed, circle: g.circle || null };
+}
+function zdProj(path, p) {
+  let best = null; const Q = path.Q;
+  for (let i = 0; i < Q.length - 1; i++) { const c = segClosest(Q[i], Q[i + 1], p.x, p.y); const d = Math.hypot(c.x - p.x, c.y - p.y); if (!best || d < best.d) best = { d, x: c.x, y: c.y, s: path.cum[i] + Math.hypot(c.x - Q[i].x, c.y - Q[i].y) }; }
+  return best;
+}
+function zdPos(path, s) {
+  const Q = path.Q, cum = path.cum; s = Math.max(0, Math.min(path.L, s));
+  let i = 1; while (i < cum.length - 1 && cum[i] < s) i++;
+  const seg = cum[i] - cum[i - 1] || 1, f = (s - cum[i - 1]) / seg; return { x: Q[i - 1].x + (Q[i].x - Q[i - 1].x) * f, y: Q[i - 1].y + (Q[i].y - Q[i - 1].y) * f };
+}
+function zdNear(x, y) {
+  const D = S.D; if (!D) return null; let best = null, bd = 1.5;
+  for (const d of D.dots) { if (!d.z) continue; const dd = Math.hypot(d.x - x, d.y - y); if (dd < Math.min(bd, 0.3)) { bd = dd; best = d.z; } }
+  if (best != null) return best;
+  for (const t of D.texts) {
+    const m = String(t.s).replace(/[+\s]/g, '').match(/^[-]?\d{1,4}\.\d{1,4}$/); if (!m) continue; const v = parseFloat(m[0]); if (!isFinite(v)) continue;
+    const dd = Math.hypot(t.x - x, t.y - y); if (dd < bd) { bd = dd; best = v; }
+  }
+  return best;
+}
+async function zdDo(t) {
+  const { path, a, b } = t; const L = path.L; let sa = a.s, sb = b.s; let len = Math.abs(sb - sa); const flipTxt = path.closed ? 'الاتجاه التاني (اللف حوالين الدايرة)' : null;
+  if (len < 1e-6) { t.a = t.b = null; return toast('النقطتين على نفس المكان'); }
+  const fz = z => z != null ? String(+(+z).toFixed(3)) : '';
+  const v = await form(`توزيع مناسيب — المسافة بين النقطتين ${fmt(len)} م`, [
+    { type: 'row', items: [{ k: 'za', label: 'منسوب البداية' + (a.from ? ' (' + a.from + ')' : ''), type: 'num', value: fz(a.z) }, { k: 'zb', label: 'منسوب النهاية' + (b.from ? ' (' + b.from + ')' : ''), type: 'num', value: fz(b.z) }] },
+    { type: 'row', items: [{ k: 'step', label: 'نقطة كل (م)', type: 'num', value: String(S.set.zdStep || 5) }, { k: 'n', label: 'أو عدد الأجزاء', type: 'num' }] },
+    { k: 'ends', label: 'تضمين نقطتي البداية والنهاية؟', type: 'select', value: '0', options: [['0', 'لأ (النقط اللي في النص بس)'], ['1', 'أيوه']] },
+    ...(flipTxt ? [{ k: 'flip', label: 'الاتجاه', type: 'select', value: '0', options: [['0', 'الأقصر بين النقطتين'], ['1', flipTxt]] }] : []),
+    { k: 'code', label: 'كود النقط', value: 'LVL' }], 'إنشاء النقط');
+  if (!v) { t.a = t.b = null; refreshTool(); return; }
+  const za = parseFloat(v.za), zb = parseFloat(v.zb); if (!isFinite(za) || !isFinite(zb)) { toast('اكتب منسوب البداية والنهاية'); t.a = t.b = null; refreshTool(); return; }
+  // المسار بين النقطتين (مع الدوران على الدايرة)
+  let lo = Math.min(sa, sb), hi = Math.max(sa, sb), rev = sa > sb; const segs = [];
+  const short = hi - lo, other = L - short;
+  if (path.closed && (v.flip === '1') !== (other < short)) { // الاتجاه عبر نقطة البداية
+    segs.push([hi, L], [0, lo]); len = other; rev = sa < sb;
+  } else segs.push([lo, hi]);
+  const at = d => { // d من أول نقطة اتجاه a→b
+    const dd = rev ? len - d : d; let rem = dd; for (const [x0, x1] of segs) { const w = x1 - x0; if (rem <= w + 1e-9) return zdPos(path, x0 + rem); rem -= w; } return zdPos(path, segs[segs.length - 1][1]);
+  };
+  const st = parseFloat(v.step), nn = parseInt(v.n); const ds = [];
+  if (nn >= 2) { for (let i = 1; i < nn; i++) ds.push(len * i / nn); }
+  else if (st > 0) { S.set.zdStep = st; saveSet(); for (let d = st; d < len - 1e-9; d += st) ds.push(d); }
+  else { toast('اكتب مسافة أو عدد أجزاء'); t.a = t.b = null; refreshTool(); return; }
+  if (v.ends === '1') { ds.unshift(0); ds.push(len); }
+  if (!ds.length) { toast('مفيش نقط تتعمل بالمسافة دي'); t.a = t.b = null; refreshTool(); return; }
+  if (ds.length > 2000) { toast('عدد النقط كبير جدًا — كبّر المسافة'); t.a = t.b = null; refreshTool(); return; }
+  snapshot(); let first = null;
+  for (const d of ds) { const q = at(d); const z = za + (zb - za) * (d / len); const pp = addPoint({ e: q.x, n: q.y, z: +z.toFixed(4), code: v.code || 'LVL' }); if (!first) first = pp; }
+  changed(); toast(`اتعملت ${ds.length} نقطة بمناسيب من ${za.toFixed(3)} إلى ${zb.toFixed(3)} (فرق ${(zb - za).toFixed(3)} على ${fmt(len)} م)`, 5000);
+  t.src = t.a = t.b = null; refreshTool();
+}
 TOOLS.text = {
   prompt: () => 'اضغط مكان النص',
   async pick(t, p) {
@@ -1741,7 +1816,8 @@ const GUIDE = [
     ['act|gps|📡|موقعي GPS|يعرض موقعك على اللوحة (بعد تحويله للحزام المناسب).'],
     ['act|gpsnav|🎯|توقيع GPS|اختار نقطة وهيوجّهك بالاتجاه والمسافة لحد ما توصلها.'],
     ['tool|gpsline|🛤️|GPS على خط|التوقيع على خط أو محور وتعرف بعدك عنه.'],
-    ['tool|stake|📋|توقيع بجدول|اختار نقط تظهرلك في جدول توقيع (مسافة وانحراف).'],
+    ['tool|zdist|📶|توزيع مناسيب|اضغط خط أو قوس أو دايرة، وبعدين نقطة البداية ونقطة النهاية. المنسوب بيتاخد من النقطة أو من رقم جنبها في اللوحة أو تكتبه، وتختار نقطة كل كام متر أو عدد أجزاء، وبيتوزع المنسوب بالتساوي.'],
+    ['tool|stake|📋|اختار نقط تظهرلك في جدول توقيع (مسافة وانحراف).'],
     ['tool|split|🔪|فرز وتقسيم|تقسيم قطعة أرض لمساحات محددة.'],
     ['tool|report|🧾|كشف تحديد|كشف بإحداثيات وأطوال حدود قطعة.'],
     ['act|vq|⛰️|كميات بين رفعين|حجم القطع والردم بين رفعين (سطحين) مع تقرير PDF.'],
@@ -2190,7 +2266,7 @@ const CATS = [
   { k: 'measure', ic: '📏', t: 'قياس', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'addpt', '➕', 'نقطة يدوي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
   { k: 'dim', ic: '↔️', t: 'البعد', items: [['tool', 'dim', '↗', 'محاذاة'], ['tool', 'dimlin', '↔', 'خطي'], ['tool', 'dimang', '∡', 'زاوي'], ['tool', 'dimrad', '◔', 'نصف القطر'], ['tool', 'dimdia', '⌀', 'القطر']] },
   { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'laytpl', '🧩', 'قوالب الطبقات'], ['act', 'style', '🎨', 'شكل النقط']] },
-  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'addpt', '➕', 'نقطة يدوي'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['act', 'contour', '〰️', 'خطوط كنتور'], ['act', 'qty', '🧮', 'جدول الكميات'], ['act', 'asb', '📋', 'تقرير المنفذ'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
+  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'addpt', '➕', 'نقطة يدوي'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'zdist', '📶', 'توزيع مناسيب'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['act', 'contour', '〰️', 'خطوط كنتور'], ['act', 'qty', '🧮', 'جدول الكميات'], ['act', 'asb', '📋', 'تقرير المنفذ'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
   { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'backup', '🛟', 'نسخة احتياطية'], ['act', 'guide', '📖', 'دليل الاستخدام'], ['act', 'help', '❓', 'أوامر الشريط']] }
 ];
 let openCat = null;
@@ -5604,7 +5680,7 @@ async function stakeByIds(t) {
   if (t.rows.length) stakeTable(t); else stakeHead(t);
 }
 
-window.__masah = S; window.__T = { checkDialog, allVillas, findRects, fuzzyFix, askExec2, askPre, normCmd, TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, askExtras, askSearch, zoneMem, gridIsects, offIsects, describePos, findPointNo, gridSquare, textSearch, fieldCheck, pickGrid, gridHits, filtReq, filtCompute, applyFilt, VQ, vqCompute, vqSurf, vqRun, vqOpen }; // للتشخيص
+window.__masah = S; window.__T = { zdPath, zdPos, zdProj, checkDialog, allVillas, findRects, fuzzyFix, askExec2, askPre, normCmd, TOOLS, offsetGeom, geomAt, openProject, goHome, createProject, pickAt, w2s, setTool, handleTap, reportCanvas, U, GEO, restoreBackup, gpsBadge, BUF, zoomExtents, buildAxes, parseCmd, runAsk, askExtras, askSearch, zoneMem, gridIsects, offIsects, describePos, findPointNo, gridSquare, textSearch, fieldCheck, pickGrid, gridHits, filtReq, filtCompute, applyFilt, VQ, vqCompute, vqSurf, vqRun, vqOpen }; // للتشخيص
 init();
 
 // ===== شريط المساعد الثابت =====
