@@ -1889,6 +1889,10 @@ function diagSheet() {
   const unsup = T.filter(([, v]) => v[1] > 0);
   const off = D.layers.filter(l => !l.visible).length;
   const rows = [['الملف', S.dname || '—'], ['عناصر مرسومة', D.polys.length.toLocaleString('en')], ['نقط رسم (رؤوس)', Math.round(D.verts).toLocaleString('en')], ['نصوص', D.texts.length.toLocaleString('en')], ['نقط POINT', D.dots.length], ['طبقات', D.layers.length + ' (مخفي منها ' + off + ')'], ['بلوكات تقيلة', D.heavy ? D.heavy.shown + ' من ' + D.heavy.n + ' ظاهرة' : 'مفيش'], ['اتقص بسبب السقف', D.truncated || 0], ['بلوكات اتبسّطت لمستطيل', D.boxed || 0]];
+  { let x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300; for (const p of D.polys) { const b = p.bb; if (!b) continue; if (b[0] < x0) x0 = b[0]; if (b[1] < y0) y0 = b[1]; if (b[2] > x1) x1 = b[2]; if (b[3] > y1) y1 = b[3]; } if (x1 >= x0) rows.push(['حدود كل العناصر', `${Math.round(x0)},${Math.round(y0)} → ${Math.round(x1)},${Math.round(y1)}`]); if (D.ext) rows.push(['امتداد العرض', JSON.stringify(D.ext).slice(0, 80)]); }
+  if (D.srcTop) rows.push(['أنواع المستوى الأول', Object.entries(D.srcTop).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => k + ':' + v).join(' ')]);
+  if (D.srcInfo) rows.push(['بلوكات/ليآوت/xref', `${D.srcInfo.blocks} / ${D.srcInfo.layouts} / ${D.srcInfo.xref.length ? D.srcInfo.xref.join(',') : 'لا'}`], ['مفاتيح الملف', D.srcInfo.srcKeys]);
+  rows.push(['أنواع (من العرض)', T.slice(0, 14).map(([k, v]) => k + ':' + v[0] + (v[1] ? '/' + v[1] : '')).join(' ') || 'فاضي']);
   const rep = rows.map(r => r.join(': ')).join('\n') + '\n\nأنواع العناصر (النوع: العدد / غير مدعوم):\n' + T.map(([k, v]) => `${k}: ${v[0]}${v[1] ? ' / ' + v[1] + ' غير مدعوم' : ''}`).join('\n');
   const s = sheet('تشخيص اللوحة', `<table class="tbl"><tbody>${rows.map(r => `<tr><td>${r[0]}</td><td class="n">${U.esc(String(r[1]))}</td></tr>`).join('')}</tbody></table>
     <h4 style="margin:10px 0 4px">عناصر مش بيرسمها التطبيق</h4>${unsup.length ? `<div class="muted">${unsup.map(([k, v]) => `<b>${k}</b> × ${v[1]}`).join(' • ')}</div>` : '<div class="muted">مفيش — كل الأنواع اللي في اللوحة مدعومة</div>'}
