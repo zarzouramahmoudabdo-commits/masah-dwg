@@ -1837,6 +1837,7 @@ const GUIDE = [
   ['المزيد', [
     ['act|snap|🧲|الالتقاط|تشغيل وإيقاف الالتقاط على الأركان والمنتصفات والتقاطعات.'],
     ['act|zoom-ext|⤢|عرض الكل|يضبط الزوم على اللوحة كلها.'],
+    ['act|diag|🩺|تشخيص اللوحة|تقرير بأنواع العناصر في اللوحة وإيه اللي مش مدعوم، تنسخه وتبعته لو جزء من اللوحة مش ظاهر.'],
     ['act|backup|🛟|نسخة احتياطية|ملف فيه كل مشاريعك. احفظه كل فترة، وتقدر ترجّعه لو الموبايل اتغيّر.'],
     ['act|help|❓|أوامر الشريط|قايمة أوامر الكتابة السريعة.']
   ]]
@@ -1880,6 +1881,20 @@ async function layerTplMenu() {
     for (const l of D.layers) { const want = on.has(l.name) ? true : off.has(l.name) ? false : l.visible; if (want !== l.visible) { l.visible = want; ch++; } }
     redraw(); toast(`اتطبّق القالب — اتغيّرت ${ch} طبقة`);
   }
+}
+// ================= تشخيص اللوحة =================
+function diagSheet() {
+  const D = S.D; if (!D) return toast('افتح لوحة أولاً');
+  const T = Object.entries(D.types || {}).sort((a, b) => b[1][0] - a[1][0]);
+  const unsup = T.filter(([, v]) => v[1] > 0);
+  const off = D.layers.filter(l => !l.visible).length;
+  const rows = [['الملف', S.dname || '—'], ['عناصر مرسومة', D.polys.length.toLocaleString('en')], ['نقط رسم (رؤوس)', Math.round(D.verts).toLocaleString('en')], ['نصوص', D.texts.length.toLocaleString('en')], ['نقط POINT', D.dots.length], ['طبقات', D.layers.length + ' (مخفي منها ' + off + ')'], ['بلوكات تقيلة', D.heavy ? D.heavy.shown + ' من ' + D.heavy.n + ' ظاهرة' : 'مفيش'], ['اتقص بسبب السقف', D.truncated || 0]];
+  const rep = rows.map(r => r.join(': ')).join('\n') + '\n\nأنواع العناصر (النوع: العدد / غير مدعوم):\n' + T.map(([k, v]) => `${k}: ${v[0]}${v[1] ? ' / ' + v[1] + ' غير مدعوم' : ''}`).join('\n');
+  const s = sheet('تشخيص اللوحة', `<table class="tbl"><tbody>${rows.map(r => `<tr><td>${r[0]}</td><td class="n">${U.esc(String(r[1]))}</td></tr>`).join('')}</tbody></table>
+    <h4 style="margin:10px 0 4px">عناصر مش بيرسمها التطبيق</h4>${unsup.length ? `<div class="muted">${unsup.map(([k, v]) => `<b>${k}</b> × ${v[1]}`).join(' • ')}</div>` : '<div class="muted">مفيش — كل الأنواع اللي في اللوحة مدعومة</div>'}
+    <div class="acts" style="justify-content:flex-start;margin-top:10px"><button class="btn sm pri" id="dgCp">📋 انسخ التقرير</button></div>
+    <div class="muted" style="margin-top:6px">انسخ التقرير وابعته في الشات عشان نعرف ليه جزء من اللوحة مش ظاهر.</div>`);
+  s.querySelector('#dgCp').onclick = async () => { try { await navigator.clipboard.writeText(rep); toast('اتنسخ — الصقه في الشات'); } catch (_) { toast('تعذر النسخ — صوّر الشاشة'); } };
 }
 function guideRun(kind, id) {
   closeSheet();
@@ -1967,6 +1982,7 @@ document.addEventListener('click', async e => {
   else if (a === 'help') helpSheet();
   else if (a === 'guide') guideSheet();
   else if (a === 'qty') qtySheet();
+  else if (a === 'diag') diagSheet();
   else if (a === 'laytpl') layerTplMenu();
   else if (a === 'crsconv') crsConvert();
   else if (a === 'gpsnav') navMenu();
@@ -2270,7 +2286,7 @@ const CATS = [
   { k: 'dim', ic: '↔️', t: 'البعد', items: [['tool', 'dim', '↗', 'محاذاة'], ['tool', 'dimlin', '↔', 'خطي'], ['tool', 'dimang', '∡', 'زاوي'], ['tool', 'dimrad', '◔', 'نصف القطر'], ['tool', 'dimdia', '⌀', 'القطر']] },
   { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'laytpl', '🧩', 'قوالب الطبقات'], ['act', 'style', '🎨', 'شكل النقط']] },
   { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'addpt', '➕', 'نقطة يدوي'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'zdist', '📶', 'توزيع مناسيب'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['act', 'contour', '〰️', 'خطوط كنتور'], ['act', 'qty', '🧮', 'جدول الكميات'], ['act', 'asb', '📋', 'تقرير المنفذ'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
-  { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'backup', '🛟', 'نسخة احتياطية'], ['act', 'guide', '📖', 'دليل الاستخدام'], ['act', 'help', '❓', 'أوامر الشريط']] }
+  { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'backup', '🛟', 'نسخة احتياطية'], ['act', 'guide', '📖', 'دليل الاستخدام'], ['act', 'diag', '🩺', 'تشخيص اللوحة'], ['act', 'help', '❓', 'أوامر الشريط']] }
 ];
 let openCat = null;
 function renderCats() {
