@@ -1734,6 +1734,7 @@ const GUIDE = [
     ['tool|layiso|🎯|عزل طبقة|اضغط على عنصر تخلّي طبقته بس ظاهرة.'],
     ['act|layon|🌕|تشغيل الكل|يرجّع كل الطبقات.'],
     ['act|layprev|↩️|الطبقة السابقة|يرجّع الحالة السابقة للطبقات.'],
+    ['act|laytpl|🧩|قوالب الطبقات|احفظ الطبقات الظاهرة والمخفية كقالب بالاسم، وطبّقه على أي لوحة تانية بضغطة.'],
     ['act|style|🎨|شكل النقط|شكل النقط ولونها وحجم الأرقام وإظهار الكود والمنسوب.']
   ]],
   ['المساحة والتوقيع', [
@@ -1745,6 +1746,7 @@ const GUIDE = [
     ['tool|report|🧾|كشف تحديد|كشف بإحداثيات وأطوال حدود قطعة.'],
     ['act|vq|⛰️|كميات بين رفعين|حجم القطع والردم بين رفعين (سطحين) مع تقرير PDF.'],
     ['act|contour|〰️|خطوط كنتور|ارسم كنتور من نقط المناسيب (Z) بفاصل تحدده، والرئيسي عليه رقم المنسوب.'],
+    ['act|qty|🧮|جدول الكميات|لكل طبقة: عدد العناصر والطول الكلي والمساحة وعدد النقط، وتصدير CSV.'],
     ['act|asb|📋|تقرير المنفذ|تقرير As-Built بالفروق بين المصمم والمنفذ.'],
     ['tool|vol|📐|حفر وردم بمنسوب|حجم الحفر والردم لمنسوب نهائي تحدده.'],
     ['act|crsconv|🌐|تحويل الأحزمة|تحويل إحداثيات بين الحزام الأحمر والبنفسجي والأزرق وUTM وWGS84.'],
@@ -1760,6 +1762,46 @@ const GUIDE = [
     ['act|help|❓|أوامر الشريط|قايمة أوامر الكتابة السريعة.']
   ]]
 ];
+// ================= جدول الكميات =================
+function qtyRows() {
+  const D = S.D; if (!D) return null; const R = D.layers.map((l, i) => ({ i, name: l.name, vis: l.visible, n: 0, len: 0, nc: 0, area: 0, dots: 0, txt: 0 }));
+  for (const po of D.polys) {
+    const r = R[po.L]; if (!r) continue; const p = po.p; let len = 0, ar = 0; const m = p.length / 2;
+    for (let k = 0; k < m - 1; k++) len += Math.hypot(p[2 * k + 2] - p[2 * k], p[2 * k + 3] - p[2 * k + 1]);
+    if (po.closed && m > 2) { len += Math.hypot(p[0] - p[2 * m - 2], p[1] - p[2 * m - 1]); for (let k = 0; k < m; k++) { const j = (k + 1) % m; ar += p[2 * k] * p[2 * j + 1] - p[2 * j] * p[2 * k + 1]; } r.nc++; r.area += Math.abs(ar) / 2; }
+    r.n++; r.len += len;
+  }
+  for (const d of D.dots) if (R[d.L]) R[d.L].dots++;
+  for (const t of D.texts) if (R[t.L]) R[t.L].txt++;
+  return R.filter(r => r.n || r.dots || r.txt);
+}
+function qtySheet(onlyVis = true) {
+  const R0 = qtyRows(); if (!R0) return toast('افتح لوحة أولاً');
+  const R = R0.filter(r => !onlyVis || r.vis); const f = (x, d = 2) => x.toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const tot = R.reduce((a, r) => ({ n: a.n + r.n, len: a.len + r.len, nc: a.nc + r.nc, area: a.area + r.area, dots: a.dots + r.dots }), { n: 0, len: 0, nc: 0, area: 0, dots: 0 });
+  const csv = '﻿الطبقة,عدد العناصر,الطول الكلي,عدد المغلقة,المساحة,نقط\r\n' + R.map(r => [JSON.stringify(r.name), r.n, r.len.toFixed(3), r.nc, r.area.toFixed(3), r.dots].join(',')).join('\r\n');
+  const s = sheet('جدول الكميات', `<div class="muted">الأطوال والمساحات بوحدة اللوحة (غالبًا متر). ${onlyVis ? 'الطبقات الظاهرة فقط.' : 'كل الطبقات.'}</div>
+    <div class="acts" style="justify-content:flex-start"><button class="btn sm" id="qAll">${onlyVis ? 'كل الطبقات' : 'الظاهرة فقط'}</button><button class="btn sm" id="qExp">تصدير CSV</button></div>
+    <table class="tbl"><thead><tr><th>الطبقة</th><th>عدد</th><th>الطول</th><th>مغلقة</th><th>المساحة</th><th>نقط</th></tr></thead><tbody>${R.map(r => `<tr><td>${U.esc(r.name)}</td><td class="n">${r.n}</td><td class="n">${f(r.len)}</td><td class="n">${r.nc}</td><td class="n">${f(r.area)}</td><td class="n">${r.dots}</td></tr>`).join('')}<tr style="font-weight:bold"><td>الإجمالي</td><td class="n">${tot.n}</td><td class="n">${f(tot.len)}</td><td class="n">${tot.nc}</td><td class="n">${f(tot.area)}</td><td class="n">${tot.dots}</td></tr></tbody></table>`);
+  s.querySelector('#qAll').onclick = () => qtySheet(!onlyVis);
+  s.querySelector('#qExp').onclick = () => exportData(baseName() + '-quantities.csv', csv, 'text/csv');
+}
+// ================= قوالب الطبقات =================
+async function layerTplMenu() {
+  const D = S.D; if (!D) return toast('افتح لوحة أولاً');
+  const T = S.set.layTpl || {}; const names = Object.keys(T);
+  const m = await menu('قوالب الطبقات', [{ ic: '💾', t: 'احفظ ترتيب الطبقات الحالي كقالب', sub: 'الظاهر والمخفي بالاسم', v: 'save' }, ...names.map(n => ({ ic: '📂', t: 'طبّق: ' + n, sub: T[n].on.length + ' ظاهرة / ' + T[n].off.length + ' مخفية', v: 'a:' + n })), ...(names.length ? [{ ic: '🗑️', t: 'امسح كل القوالب', v: 'clr' }] : [])]);
+  if (!m) return;
+  if (m.v === 'save') {
+    const v = await form('اسم القالب', [{ k: 'n', label: 'الاسم', type: 'ltr', value: 'قالب ' + (names.length + 1) }], 'احفظ'); if (!v || !v.n.trim()) return;
+    T[v.n.trim()] = { on: D.layers.filter(l => l.visible).map(l => l.name), off: D.layers.filter(l => !l.visible).map(l => l.name) }; S.set.layTpl = T; saveSet(); toast('اتحفظ القالب «' + v.n.trim() + '»');
+  } else if (m.v === 'clr') { S.set.layTpl = {}; saveSet(); toast('اتمسحت القوالب'); }
+  else if (m.v.startsWith('a:')) {
+    const t = T[m.v.slice(2)]; if (!t) return; const on = new Set(t.on), off = new Set(t.off); let ch = 0;
+    for (const l of D.layers) { const want = on.has(l.name) ? true : off.has(l.name) ? false : l.visible; if (want !== l.visible) { l.visible = want; ch++; } }
+    redraw(); toast(`اتطبّق القالب — اتغيّرت ${ch} طبقة`);
+  }
+}
 function guideRun(kind, id) {
   closeSheet();
   setTimeout(() => {
@@ -1845,6 +1887,8 @@ document.addEventListener('click', async e => {
   else if (a === 'style') styleSheet();
   else if (a === 'help') helpSheet();
   else if (a === 'guide') guideSheet();
+  else if (a === 'qty') qtySheet();
+  else if (a === 'laytpl') layerTplMenu();
   else if (a === 'crsconv') crsConvert();
   else if (a === 'gpsnav') navMenu();
   else if (a === 'vq') vqOpen();
@@ -2145,8 +2189,8 @@ const CATS = [
   { k: 'edit', ic: '📝', t: 'تحرير', items: [['tool', 'offset', '⫽', 'إزاحة Offset'], ['tool', 'trim', '✂️', 'قص Trim'], ['tool', 'extend', '↦', 'مد Extend'], ['tool', 'fillet', '⌐', 'ركن Fillet'], ['tool', 'erase', '🗑️', 'حذف'], ['tool', 'copy', '⧉', 'نسخ'], ['tool', 'moveo', '✥', 'نقل'], ['tool', 'rotate', '⟳', 'تدوير'], ['tool', 'mirror', '⇋', 'مرآة'], ['tool', 'scale', '⤡', 'مقياس'], ['tool', 'move', '📍', 'تحريك نقطة'], ['act', 'undo', '↶', 'تراجع'], ['act', 'redo', '↷', 'إعادة']] },
   { k: 'measure', ic: '📏', t: 'قياس', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['tool', 'dist', '📏', 'المسافة'], ['tool', 'chain', '📐', 'مستمر'], ['tool', 'area', '⬠', 'المساحة'], ['tool', 'angle', '∠', 'الزاوية'], ['tool', 'id', '⌖', 'الإحداثي'], ['tool', 'addpt', '➕', 'نقطة يدوي'], ['tool', 'select', '👆', 'الكيان'], ['tool', 'perp', '⊥', 'إزاحة عمودية'], ['tool', 'inter', '✕', 'تقاطع']] },
   { k: 'dim', ic: '↔️', t: 'البعد', items: [['tool', 'dim', '↗', 'محاذاة'], ['tool', 'dimlin', '↔', 'خطي'], ['tool', 'dimang', '∡', 'زاوي'], ['tool', 'dimrad', '◔', 'نصف القطر'], ['tool', 'dimdia', '⌀', 'القطر']] },
-  { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'style', '🎨', 'شكل النقط']] },
-  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'addpt', '➕', 'نقطة يدوي'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['act', 'contour', '〰️', 'خطوط كنتور'], ['act', 'asb', '📋', 'تقرير المنفذ'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
+  { k: 'layer', ic: '🗂️', t: 'طبقة', items: [['act', 'layers', '📚', 'قائمة الطبقات'], ['tool', 'layoff', '💡', 'إيقاف طبقة'], ['tool', 'layiso', '🎯', 'عزل طبقة'], ['act', 'layon', '🌕', 'تشغيل الكل'], ['act', 'layprev', '↩️', 'الطبقة السابقة'], ['act', 'laytpl', '🧩', 'قوالب الطبقات'], ['act', 'style', '🎨', 'شكل النقط']] },
+  { k: 'survey', ic: '📍', t: 'مساحة', items: [['act', 'ask', '🧠', 'المساعد'], ['act', 'askv', '🎤', 'المساعد بالصوت'], ['act', 'gps', '📡', 'موقعي GPS'], ['act', 'gpsnav', '🎯', 'توقيع GPS'], ['tool', 'gpsline', '🛤️', 'GPS على خط'], ['tool', 'addpt', '➕', 'نقطة يدوي'], ['tool', 'stake', '📋', 'توقيع بجدول'], ['tool', 'split', '🔪', 'فرز وتقسيم'], ['tool', 'report', '🧾', 'كشف تحديد'], ['act', 'vq', '⛰️', 'كميات بين رفعين'], ['act', 'contour', '〰️', 'خطوط كنتور'], ['act', 'qty', '🧮', 'جدول الكميات'], ['act', 'asb', '📋', 'تقرير المنفذ'], ['tool', 'vol', '📐', 'حفر وردم بمنسوب'], ['act', 'crsconv', '🌐', 'تحويل الأحزمة'], ['tool', 'polar', '🧭', 'قطبي'], ['act', 'import-pts', '📥', 'النقط'], ['act', 'table', '📋', 'الجدول'], ['act', 'check', '✅', 'مراجعة'], ['act', 'transform', '🔁', 'تحويل'], ['act', 'find', '🔍', 'بحث']] },
   { k: 'more', ic: '⋯', t: 'المزيد', items: [['act', 'snap', '🧲', 'الالتقاط'], ['act', 'cmd', '⌨️', 'أوامر'], ['act', 'zoom-ext', '⤢', 'عرض الكل'], ['act', 'menu-export', '💾', 'تصدير'], ['act', 'backup', '🛟', 'نسخة احتياطية'], ['act', 'guide', '📖', 'دليل الاستخدام'], ['act', 'help', '❓', 'أوامر الشريط']] }
 ];
 let openCat = null;
@@ -4217,6 +4261,8 @@ function askMacro(q) {
 }
 function askContour(q) {
   const nq = normCmd(q);
+  if (/(?:جدول|كشف|حصر)\s*(?:ال)?كميات|كميات\s*(?:ال)?(?:لوحه|طبقات)/.test(nq)) { qtySheet(); return true; }
+  if (/قوالب?\s*(?:ال)?طبقات|قالب\s*(?:ال)?طبقات/.test(nq)) { layerTplMenu(); return true; }
   if (/(?:دليل|شرح|ازاي\s*استخدم|ازاي\s*اشتغل|مساعده|تعليمات|اشرح)/.test(nq) && /(?:تطبيق|برنامج|ادوات|الادوات|ازرار|الازرار|استخدام|استخدم|اشتغل|دليل|شرح)/.test(nq) && nq.length < 40) { guideSheet(); return true; }
   if (/(?:^|\s)(?:ال)?(?:كنتور|كونتور|كنتورات|كونتورات|contour|contours)(?![ء-ي])/i.test(nq)) {
     if (/(?:امسح|شيل|اخفي|احذف|الغي)/.test(nq)) { if (S.cont) { contourClear(); say('شلت الكنتور'); } else say('مفيش كنتور على اللوحة'); return true; }
