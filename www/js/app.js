@@ -629,6 +629,8 @@ function drawSnap() {
     ctx.strokeStyle = S.set.light ? '#000' : '#fff'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(S.aim.x - 26, S.aim.y); ctx.lineTo(S.aim.x + 26, S.aim.y); ctx.moveTo(S.aim.x, S.aim.y - 26); ctx.lineTo(S.aim.x, S.aim.y + 26); ctx.stroke();
   }
+  const hint = S.tool && TOOLS[S.tool.name] && TOOLS[S.tool.name].hint ? TOOLS[S.tool.name].hint(S.tool) : null;
+  if (hint && !h.k) { ctx.font = 'bold 12px sans-serif'; ctx.fillStyle = '#ffe14d'; ctx.direction = 'rtl'; ctx.textBaseline = 'top'; ctx.fillText(hint, x - 10, y + 12); ctx.direction = 'ltr'; return; }
   if (!h.k) return;
   ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 2; const r = 7;
   ctx.beginPath();
@@ -640,7 +642,7 @@ function drawSnap() {
   else { ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.lineTo(x + r, y + r); ctx.closePath(); }
   ctx.stroke();
   ctx.font = '11px sans-serif'; ctx.fillStyle = '#ffe14d'; ctx.direction = 'rtl'; ctx.textBaseline = 'top';
-  ctx.fillText(SNAP_NAMES[h.k] + (h.pid != null ? ' ' + h.pid : ''), x - 10, y + 10); ctx.direction = 'ltr';
+  ctx.fillText(hint ? hint : SNAP_NAMES[h.k] + (h.pid != null ? ' ' + h.pid : ''), x - 10, y + 10); ctx.direction = 'ltr';
 }
 
 // ================= الأدوات =================
@@ -913,6 +915,7 @@ TOOLS.divide = {
   draw(t) { rubber(t.picks, S.hover); markPicks(t.picks); }
 };
 TOOLS.zdist = {
+  hint: t => !t.src ? 'اختر الخط أو القوس' : !t.a ? 'اختر نقطة البداية' : 'اختر نقطة النهاية',
   prompt: t => !t.src ? 'اضغط على الخط أو القوس أو الدايرة اللي عليه النقطتين' : !t.a ? 'اضغط نقطة البداية (اللي عليها منسوب)' : 'اضغط نقطة النهاية',
   pick(t, p) {
     if (!t.src) { const [sx, sy] = tapXY(p); const g = geomAt(sx, sy); if (!g) return toast('اضغط على خط أو قوس أو دايرة'); t.src = g; t.path = zdPath(g); return; }
@@ -5283,6 +5286,7 @@ async function openDrawingProject(f, kind) {
   if (!ok) { await deleteProject(id, true); goHome(); return; }
   zoomTo(S.D.ext); toast(`تم فتح ${f.name} • ${S.D.polys.length.toLocaleString('en')} عنصر • ${S.D.layers.length} طبقة`);
   setTimeout(autoAdopt, 600);
+  if (S.D.truncated) setTimeout(() => toast(`اللوحة تقيلة جدًا: ${S.D.truncated} بلوك متكرر (زي البيوت) اتخفى عشان الموبايل — الطرق والخطوط كلها ظاهرة`, 7000), 1500);
   saveProjectSoon();
 }
 const SRCV = 2;
