@@ -1888,7 +1888,7 @@ function diagSheet() {
   const T = Object.entries(D.types || {}).sort((a, b) => b[1][0] - a[1][0]);
   const unsup = T.filter(([, v]) => v[1] > 0);
   const off = D.layers.filter(l => !l.visible).length;
-  const rows = [['الملف', S.dname || '—'], ['عناصر مرسومة', D.polys.length.toLocaleString('en')], ['نقط رسم (رؤوس)', Math.round(D.verts).toLocaleString('en')], ['نصوص', D.texts.length.toLocaleString('en')], ['نقط POINT', D.dots.length], ['طبقات', D.layers.length + ' (مخفي منها ' + off + ')'], ['بلوكات تقيلة', D.heavy ? D.heavy.shown + ' من ' + D.heavy.n + ' ظاهرة' : 'مفيش'], ['اتقص بسبب السقف', D.truncated || 0]];
+  const rows = [['الملف', S.dname || '—'], ['عناصر مرسومة', D.polys.length.toLocaleString('en')], ['نقط رسم (رؤوس)', Math.round(D.verts).toLocaleString('en')], ['نصوص', D.texts.length.toLocaleString('en')], ['نقط POINT', D.dots.length], ['طبقات', D.layers.length + ' (مخفي منها ' + off + ')'], ['بلوكات تقيلة', D.heavy ? D.heavy.shown + ' من ' + D.heavy.n + ' ظاهرة' : 'مفيش'], ['اتقص بسبب السقف', D.truncated || 0], ['بلوكات اتبسّطت لمستطيل', D.boxed || 0]];
   const rep = rows.map(r => r.join(': ')).join('\n') + '\n\nأنواع العناصر (النوع: العدد / غير مدعوم):\n' + T.map(([k, v]) => `${k}: ${v[0]}${v[1] ? ' / ' + v[1] + ' غير مدعوم' : ''}`).join('\n');
   const s = sheet('تشخيص اللوحة', `<table class="tbl"><tbody>${rows.map(r => `<tr><td>${r[0]}</td><td class="n">${U.esc(String(r[1]))}</td></tr>`).join('')}</tbody></table>
     <h4 style="margin:10px 0 4px">عناصر مش بيرسمها التطبيق</h4>${unsup.length ? `<div class="muted">${unsup.map(([k, v]) => `<b>${k}</b> × ${v[1]}`).join(' • ')}</div>` : '<div class="muted">مفيش — كل الأنواع اللي في اللوحة مدعومة</div>'}
@@ -5302,7 +5302,7 @@ async function openDrawingProject(f, kind) {
   if (!ok) { await deleteProject(id, true); goHome(); return; }
   zoomTo(S.D.ext); toast(`تم فتح ${f.name} • ${S.D.polys.length.toLocaleString('en')} عنصر • ${S.D.layers.length} طبقة`);
   setTimeout(autoAdopt, 600);
-  if (S.D.truncated) setTimeout(() => toast(`اللوحة تقيلة جدًا: ${S.D.truncated} عنصر/بلوك اتخفى عشان الموبايل — العناصر المباشرة (خطوط وبوليلاين) ظاهرة الأول`, 7000), 1500);
+  if (S.D.truncated || S.D.boxed) setTimeout(() => toast(`اللوحة تقيلة جدًا: ${S.D.boxed ? S.D.boxed + ' بلوك اتعرض كمستطيل مبسّط' : ''}${S.D.truncated ? ' — ' + S.D.truncated + ' عنصر اتخفى' : ''} عشان الموبايل`, 7000), 1500);
   saveProjectSoon();
 }
 const SRCV = 2;
