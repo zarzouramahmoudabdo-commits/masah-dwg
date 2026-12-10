@@ -5302,7 +5302,7 @@ async function openDrawingProject(f, kind) {
   if (!ok) { await deleteProject(id, true); goHome(); return; }
   zoomTo(S.D.ext); toast(`تم فتح ${f.name} • ${S.D.polys.length.toLocaleString('en')} عنصر • ${S.D.layers.length} طبقة`);
   setTimeout(autoAdopt, 600);
-  if (S.D.truncated) setTimeout(() => toast(`اللوحة تقيلة جدًا: ${S.D.truncated} بلوك متكرر (زي البيوت) اتخفى عشان الموبايل — الطرق والخطوط كلها ظاهرة`, 7000), 1500);
+  if (S.D.truncated) setTimeout(() => toast(`اللوحة تقيلة جدًا: ${S.D.truncated} عنصر/بلوك اتخفى عشان الموبايل — العناصر المباشرة (خطوط وبوليلاين) ظاهرة الأول`, 7000), 1500);
   saveProjectSoon();
 }
 const SRCV = 2;
