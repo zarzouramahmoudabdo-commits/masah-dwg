@@ -363,11 +363,23 @@ function renderBase() {
       }
       ctx.globalAlpha = 1;
     }
+    // بلوكات متبسّطة: افتح تفاصيلها لما تتقرّب عليها
+    if (D.lazy && D.lazy.length && D.expand) {
+      S._lzF = (S._lzF || 0) + 1; let alive = 0;
+      for (const it of D.lazy) {
+        const b = it.bb; const big = !(b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) && Math.max(b[2] - b[0], b[3] - b[1]) * s > 90 && D.layers[it.li].visible;
+        if (big) { if (!it.polys) { if (alive >= 40) { it.bp.lz = false; continue; } try { D.expand(it); } catch (_) { it.polys = []; it.fills = []; } } it.t = S._lzF; it.bp.lz = true; alive++; }
+        else it.bp.lz = false;
+      }
+      if (S._lzN === undefined) S._lzN = 0;
+      // تحرير الذاكرة: نسيب آخر 30 بلوك مفتوح بس
+      const open = D.lazy.filter(it => it.polys); if (open.length > 30) { open.sort((x, y) => (x.t || 0) - (y.t || 0)); for (let i = 0; i < open.length - 30; i++) { if (open[i].t === S._lzF) continue; open[i].polys = null; open[i].fills = null; open[i].bp.lz = false; } }
+    }
     for (const g of D.groups.values()) {
       if (!D.layers[g.L].visible) continue;
       ctx.strokeStyle = adj(g.c); ctx.beginPath();
       for (const p of g.items) {
-        if (p.gone || p.fh) continue;
+        if (p.gone || p.fh || p.lz) continue;
         const b = p.bb; if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) continue;
         if (b[2] - b[0] < minSz && b[3] - b[1] < minSz) continue;
         const a = p.p, n = a.length; let px = hw + (a[0] - cx) * s, py = hh - (a[1] - cy) * s; let pen = false;
@@ -385,6 +397,28 @@ function renderBase() {
         if (p.closed && n > 4) seg(px, py, hw + (a[0] - cx) * s, hh - (a[1] - cy) * s);
       }
       ctx.stroke();
+    }
+    if (D.lazy && D.lazy.length) {
+      let lc = null; ctx.lineWidth = 1;
+      for (const it of D.lazy) {
+        if (!it.bp.lz || !it.polys) continue;
+        for (const f of it.fills || []) {
+          if (!D.layers[f.L].visible) continue; const b = f.bb; if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) continue;
+          ctx.globalAlpha = f.solid ? 0.6 : 0.28; ctx.fillStyle = adj(f.c); ctx.beginPath();
+          for (const a of f.loops) { ctx.moveTo(hw + (a[0] - cx) * s, hh - (a[1] - cy) * s); for (let k = 2; k < a.length; k += 2) ctx.lineTo(hw + (a[k] - cx) * s, hh - (a[k + 1] - cy) * s); ctx.closePath(); }
+          ctx.fill('evenodd');
+        }
+        ctx.globalAlpha = 1;
+        for (const p of it.polys) {
+          if (!D.layers[p.L].visible) continue; const b = p.bb; if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) continue;
+          if (b[2] - b[0] < minSz && b[3] - b[1] < minSz) continue;
+          const col = adj(p.c); if (col !== lc) { ctx.stroke(); ctx.beginPath(); ctx.strokeStyle = lc = col; }
+          const a = p.p, n = a.length; ctx.moveTo(hw + (a[0] - cx) * s, hh - (a[1] - cy) * s);
+          for (let k = 2; k < n; k += 2) ctx.lineTo(hw + (a[k] - cx) * s, hh - (a[k + 1] - cy) * s);
+          if (p.closed && n > 4) ctx.closePath();
+        }
+        ctx.stroke(); ctx.beginPath(); lc = null;
+      }
     }
     if (S.show.dots !== false && D.dots.length) {
       const st = S.set; let r = st.dotUnit === 'm' ? st.dotSize / 2 * V.s : st.dotSize / 2;
@@ -5321,7 +5355,7 @@ async function openDrawingProject(f, kind) {
   if (!ok) { await deleteProject(id, true); goHome(); return; }
   zoomTo(S.D.ext); toast(`تم فتح ${f.name} • ${S.D.polys.length.toLocaleString('en')} عنصر • ${S.D.layers.length} طبقة`);
   setTimeout(autoAdopt, 600);
-  if (S.D.truncated || S.D.boxed) setTimeout(() => toast(`اللوحة تقيلة جدًا: ${S.D.boxed ? S.D.boxed + ' بلوك اتعرض كمستطيل مبسّط' : ''}${S.D.truncated ? ' — ' + S.D.truncated + ' عنصر اتخفى' : ''} عشان الموبايل`, 7000), 1500);
+  if (S.D.truncated || S.D.boxed) setTimeout(() => toast(`اللوحة تقيلة جدًا: ${S.D.boxed ? S.D.boxed + ' بلوك (بيوت) متبسّط — بيفتح بتفاصيله لما تقرّب عليه' : ''}${S.D.truncated ? ' — ' + S.D.truncated + ' عنصر اتخفى' : ''} عشان الذاكرة`, 7000), 1500);
   saveProjectSoon();
 }
 const SRCV = 2;

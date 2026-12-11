@@ -1,12 +1,13 @@
 // تحويل بيانات اللوحة إلى نموذج عرض + فهرس مكاني + الالتقاط (OSNAP)
 import { aciRGB, rgbHex, closestOnSeg, lineIntersect, PI2, RAD } from './util.js';
 
-const MAXV = () => (typeof globalThis !== 'undefined' && globalThis.__MAXV) || 3_000_000;
+let NOCAP = false;
+const MAXV = () => NOCAP ? Infinity : ((typeof globalThis !== 'undefined' && globalThis.__MAXV) || 3_000_000);
 
 export function buildDrawing(src) {
   const D = {
     layers: [], layerIdx: new Map(), polys: [], texts: [], snaps: [], dots: [],
-    groups: new Map(), ext: null, origin: { x: 0, y: 0 }, verts: 0, types: {}, fills: [], fv: 0
+    groups: new Map(), ext: null, origin: { x: 0, y: 0 }, verts: 0, types: {}, fills: [], fv: 0, lazy: []
   };
   const deg = src.angDeg;
   const A = v => (deg ? (+v || 0) * RAD : (+v || 0));
@@ -219,7 +220,10 @@ export function buildDrawing(src) {
             mm = mul([1, 0, 0, 1, ox * Math.cos(r) - oy * Math.sin(r), ox * Math.sin(r) + oy * Math.cos(r)], im);
           }
           const M = mul(m, mm);
-          if (D.verts > MAXV() && t !== 'DIMENSION') { const bx = bbox(nm); if (bx && bx[2] > bx[0] && bx[3] > bx[1]) { addPoly(li, col, [bx[0], bx[1], bx[2], bx[1], bx[2], bx[3], bx[0], bx[3]], true, M, undefined, true); D.boxed = (D.boxed || 0) + 1; } continue; }
+          if (D.verts > MAXV() && t !== 'DIMENSION') { const bx = bbox(nm); if (bx && bx[2] > bx[0] && bx[3] > bx[1]) {
+              const n0 = D.polys.length; addPoly(li, col, [bx[0], bx[1], bx[2], bx[1], bx[2], bx[3], bx[0], bx[3]], true, M, undefined, true); D.boxed = (D.boxed || 0) + 1;
+              if (D.polys.length > n0) { const c4 = [[bx[0], bx[1]], [bx[2], bx[1]], [bx[2], bx[3]], [bx[0], bx[3]]].map(q => tp(M, q[0], q[1])); D.lazy.push({ nm, M: M.slice(), li, col, bp: D.polys[D.polys.length - 1], bb: [Math.min(...c4.map(q => q[0])), Math.min(...c4.map(q => q[1])), Math.max(...c4.map(q => q[0])), Math.max(...c4.map(q => q[1]))] }); }
+            } continue; }
           for (const be of B.entities) emit(be, M, depth + 1, col, li);
         }
         if (e.attribs) for (const at of e.attribs) emit({ ...at, type: 'TEXT', _attr: true }, m, depth + 1, col, li);
@@ -287,6 +291,19 @@ export function buildDrawing(src) {
       default: D.types[t][1]++; break;
     }
   }
+  // فتح تفاصيل بلوك كان معروض كمستطيل (عند التقريب)
+  D.expand = inst => {
+    const sv = { polys: D.polys, texts: D.texts, snaps: D.snaps, dots: D.dots, fills: D.fills, types: D.types, verts: D.verts, fv: D.fv, cnt: D.layers.map(l => l.count), boxed: D.boxed, lazy: D.lazy };
+    D.polys = []; D.texts = []; D.snaps = []; D.dots = []; D.fills = []; D.types = {}; D.fv = 0; D.lazy = []; NOCAP = true;
+    try { const B = blocks[inst.nm]; for (const be of (B && B.entities) || []) emit(be, inst.M, 1, inst.col, inst.li); }
+    catch (_) { }
+    finally {
+      NOCAP = false; inst.polys = D.polys; inst.fills = D.fills;
+      D.polys = sv.polys; D.texts = sv.texts; D.snaps = sv.snaps; D.dots = sv.dots; D.fills = sv.fills; D.types = sv.types; D.verts = sv.verts; D.fv = sv.fv; D.boxed = sv.boxed; D.lazy = sv.lazy;
+      D.layers.forEach((l, i) => { if (i < sv.cnt.length) l.count = sv.cnt[i]; });
+    }
+    for (const p of inst.polys) { const a = p.p; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let k = 0; k < a.length; k += 2) { if (a[k] < x0) x0 = a[k]; if (a[k] > x1) x1 = a[k]; if (a[k + 1] < y0) y0 = a[k + 1]; if (a[k + 1] > y1) y1 = a[k + 1]; } p.bb = [x0, y0, x1, y1]; }
+  };
   // ترتيب التحميل: الخفيف الأول والبلوكات التقيلة المتكررة (بيوت مثلاً) آخر حاجة،
   // عشان لو وصلنا لسقف النقط ميضيعش الطرق والخطوط وتتقص تفاصيل البلوكات بس
   const wmemo = new Map();
