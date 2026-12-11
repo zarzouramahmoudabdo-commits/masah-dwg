@@ -250,8 +250,10 @@ function updateEmpty() { $('#empty').style.display = (S.D || S.points.length || 
 
 // ================= الالتقاط =================
 const snapR = () => (S.lastPtr === 'mouse' ? 14 : 26);
+// نصف قطر مغناطيس الالتقاط (المؤشر بيلزق في التقاطعات/النقط) — قابل للضبط
+const magR = () => +S.set.snapPx || 12;
 function pickAt(sx, sy) {
-  const [wx, wy] = s2w(sx, sy); const r = snapR() / S.view.s;
+  const [wx, wy] = s2w(sx, sy); const r = magR() / S.view.s;
   const modes = new Set(S.set.snapModes);
   let best = null;
   if (S.show.pts && (modes.has('pnt') || !S.set.snapOn)) {
@@ -1741,6 +1743,7 @@ async function settingsSheet() {
       <div class="fld"><label>عدد العلامات العشرية</label><select data-k="dec">${[0, 1, 2, 3, 4].map(n => `<option ${S.set.dec == n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="fld"><label>صيغة الزوايا</label><select data-k="ang"><option value="dms" ${S.set.ang === 'dms' ? 'selected' : ''}>درجات دقائق ثواني</option><option value="deg" ${S.set.ang === 'deg' ? 'selected' : ''}>درجات عشرية</option><option value="gon" ${S.set.ang === 'gon' ? 'selected' : ''}>جراد</option></select></div>
       <div class="fld"><label>سرعة الزوم بالإصبعين</label><select data-k="zoomGain">${[[1.3, 'هادي'], [1.75, 'متوسط-هادي'], [2.1, 'متوسط (الافتراضي)'], [2.7, 'سريع']].map(o => `<option value="${o[0]}" ${(+S.set.zoomGain || 2.1) === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>
+      <div class="fld"><label>قوة لزق المؤشر في التقاطعات والنقط</label><select data-k="snapPx">${[[6, 'خفيف جدًا'], [12, 'خفيف (الافتراضي)'], [18, 'متوسط'], [26, 'قوي (زي زمان)']].map(o => `<option value="${o[0]}" ${(+S.set.snapPx || 12) === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>
       <div class="fld"><label>ترتيب تصدير CSV</label><select data-k="csv">${['PNEZD', 'PENZD', 'NEZ', 'ENZ'].map(o => `<option ${S.set.csv === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
       <div class="fld"><label>حجم خط الأرقام</label><select data-k="labelPx">${[10, 12, 14, 16, 18].map(o => `<option ${S.set.labelPx == o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
     </div>
@@ -1766,7 +1769,7 @@ async function settingsSheet() {
     box.querySelector('#apkUp').onclick = () => UP.doInstallApk(u.url, toast); }).catch(() => { });
   s.querySelectorAll('[data-k]').forEach(i => i.onchange = () => {
     const k = i.dataset.k; let v = i.type === 'checkbox' ? i.checked : i.value;
-    if (['dec', 'labelPx', 'ptSize', 'nextId', 'zoomGain'].includes(k)) v = +v || 0;
+    if (['dec', 'labelPx', 'ptSize', 'nextId', 'zoomGain', 'snapPx'].includes(k)) v = +v || 0;
     S.set[k] = v; saveSet(); applyTheme(); redraw();
   });
   const ap = s.querySelector('#apkUp'); if (ap) ap.onclick = () => UP.doInstallApk(upd.url, toast);

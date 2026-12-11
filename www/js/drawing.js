@@ -7,7 +7,7 @@ const MAXV = () => NOCAP ? Infinity : ((typeof globalThis !== 'undefined' && glo
 export function buildDrawing(src) {
   const D = {
     layers: [], layerIdx: new Map(), polys: [], texts: [], snaps: [], dots: [],
-    groups: new Map(), ext: null, origin: { x: 0, y: 0 }, verts: 0, types: {}, fills: [], fv: 0, lazy: []
+    groups: new Map(), ext: null, origin: { x: 0, y: 0 }, verts: 0, types: {}, fills: [], fvc: 0, lazy: []
   };
   const deg = src.angDeg;
   const A = v => (deg ? (+v || 0) * RAD : (+v || 0));
@@ -230,7 +230,7 @@ export function buildDrawing(src) {
         break;
       }
       case 'HATCH': {
-        if (D.fv > MAXV() / 2) break;
+        if (D.fvc > MAXV() / 2) break;
         const loops = [];
         for (const bp of e.boundaryPaths || e.paths || []) {
           const out = []; let bad = false;
@@ -284,7 +284,7 @@ export function buildDrawing(src) {
         if (!loops.length) break;
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, nv = 0;
         for (const a of loops) { nv += a.length / 2; for (let k = 0; k < a.length; k += 2) { if (a[k] < x0) x0 = a[k]; if (a[k] > x1) x1 = a[k]; if (a[k + 1] < y0) y0 = a[k + 1]; if (a[k + 1] > y1) y1 = a[k + 1]; } }
-        D.fv += nv; D.fills.push({ L: li, c: col, solid: !!(e.solidFill ?? e.isSolid), loops, bb: [x0, y0, x1, y1] });
+        D.fvc += nv; D.fills.push({ L: li, c: col, solid: !!(e.solidFill ?? e.isSolid), loops, bb: [x0, y0, x1, y1] });
         D.layers[li].count++;
         break;
       }
@@ -293,13 +293,13 @@ export function buildDrawing(src) {
   }
   // فتح تفاصيل بلوك كان معروض كمستطيل (عند التقريب)
   D.expand = inst => {
-    const sv = { polys: D.polys, texts: D.texts, snaps: D.snaps, dots: D.dots, fills: D.fills, types: D.types, verts: D.verts, fv: D.fv, cnt: D.layers.map(l => l.count), boxed: D.boxed, lazy: D.lazy };
-    D.polys = []; D.texts = []; D.snaps = []; D.dots = []; D.fills = []; D.types = {}; D.fv = 0; D.lazy = []; NOCAP = true;
+    const sv = { polys: D.polys, texts: D.texts, snaps: D.snaps, dots: D.dots, fills: D.fills, types: D.types, verts: D.verts, fvc: D.fvc, cnt: D.layers.map(l => l.count), boxed: D.boxed, lazy: D.lazy };
+    D.polys = []; D.texts = []; D.snaps = []; D.dots = []; D.fills = []; D.types = {}; D.fvc = 0; D.lazy = []; NOCAP = true;
     try { const B = blocks[inst.nm]; for (const be of (B && B.entities) || []) emit(be, inst.M, 1, inst.col, inst.li); }
     catch (_) { }
     finally {
       NOCAP = false; inst.polys = D.polys; inst.fills = D.fills;
-      D.polys = sv.polys; D.texts = sv.texts; D.snaps = sv.snaps; D.dots = sv.dots; D.fills = sv.fills; D.types = sv.types; D.verts = sv.verts; D.fv = sv.fv; D.boxed = sv.boxed; D.lazy = sv.lazy;
+      D.polys = sv.polys; D.texts = sv.texts; D.snaps = sv.snaps; D.dots = sv.dots; D.fills = sv.fills; D.types = sv.types; D.verts = sv.verts; D.fvc = sv.fvc; D.boxed = sv.boxed; D.lazy = sv.lazy;
       D.layers.forEach((l, i) => { if (i < sv.cnt.length) l.count = sv.cnt[i]; });
     }
     for (const p of inst.polys) { const a = p.p; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let k = 0; k < a.length; k += 2) { if (a[k] < x0) x0 = a[k]; if (a[k] > x1) x1 = a[k]; if (a[k + 1] < y0) y0 = a[k + 1]; if (a[k + 1] > y1) y1 = a[k + 1]; } p.bb = [x0, y0, x1, y1]; }
