@@ -348,6 +348,21 @@ function renderBase() {
     const vx0 = V.cx - W / 2 / V.s, vx1 = V.cx + W / 2 / V.s, vy0 = V.cy - H / 2 / V.s, vy1 = V.cy + H / 2 / V.s;
     const minSz = 0.6 / V.s, s = V.s, hw = W / 2, hh = H / 2, cx = V.cx, cy = V.cy;
     const M = 4000, bx0 = -M, by0 = -M, bx1 = W + M, by1 = H + M;
+    if (D.fills && D.fills.length) {
+      const fw = (x) => hw + (x - cx) * s, fy = (y) => hh - (y - cy) * s;
+      let lastC = null, lastA = -1;
+      for (const f of D.fills) {
+        if (!D.layers[f.L].visible) continue;
+        const b = f.bb; if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) continue;
+        if (b[2] - b[0] < minSz && b[3] - b[1] < minSz) continue;
+        const col = adj(f.c); const al = f.solid ? 0.6 : 0.28;
+        if (col !== lastC) { ctx.fillStyle = lastC = col; } if (al !== lastA) { ctx.globalAlpha = lastA = al; }
+        ctx.beginPath();
+        for (const a of f.loops) { ctx.moveTo(fw(a[0]), fy(a[1])); for (let k = 2; k < a.length; k += 2) ctx.lineTo(fw(a[k]), fy(a[k + 1])); ctx.closePath(); }
+        ctx.fill('evenodd');
+      }
+      ctx.globalAlpha = 1;
+    }
     for (const g of D.groups.values()) {
       if (!D.layers[g.L].visible) continue;
       ctx.strokeStyle = adj(g.c); ctx.beginPath();

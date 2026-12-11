@@ -6,7 +6,7 @@ const MAXV = () => (typeof globalThis !== 'undefined' && globalThis.__MAXV) || 3
 export function buildDrawing(src) {
   const D = {
     layers: [], layerIdx: new Map(), polys: [], texts: [], snaps: [], dots: [],
-    groups: new Map(), ext: null, origin: { x: 0, y: 0 }, verts: 0, types: {}
+    groups: new Map(), ext: null, origin: { x: 0, y: 0 }, verts: 0, types: {}, fills: [], fv: 0
   };
   const deg = src.angDeg;
   const A = v => (deg ? (+v || 0) * RAD : (+v || 0));
@@ -223,6 +223,65 @@ export function buildDrawing(src) {
           for (const be of B.entities) emit(be, M, depth + 1, col, li);
         }
         if (e.attribs) for (const at of e.attribs) emit({ ...at, type: 'TEXT', _attr: true }, m, depth + 1, col, li);
+        break;
+      }
+      case 'HATCH': {
+        if (D.fv > MAXV() / 2) break;
+        const loops = [];
+        for (const bp of e.boundaryPaths || e.paths || []) {
+          const out = []; let bad = false;
+          const vs = bp.vertices || bp.polylineVertices || bp.points;
+          if (vs && vs.length) {
+            const V = vs.map(v => ({ x: +(v.x ?? v[0]) || 0, y: +(v.y ?? v[1]) || 0, b: +(v.bulge || 0) }));
+            const N = V.length;
+            for (let k = 0; k < N; k++) { out.push(V[k].x, V[k].y); const w = V[(k + 1) % N]; if (V[k].b && (k + 1 < N || bp.isClosed !== false)) bulgePts(V[k].x, V[k].y, w.x, w.y, V[k].b, out); }
+          } else {
+            const edL = bp.edges || []; for (let ei = 0; ei < edL.length; ei++) {
+              const ed = edL[ei]; const ty = ed.type ?? ed.edgeType;
+              if (ty === 1) { const a = pt(ed.start), b = pt(ed.end); if (a && b) { if (!out.length) out.push(a[0], a[1]); out.push(b[0], b[1]); } }
+              else if (ty === 2) {
+                const c = pt(ed.center), r = +ed.radius || 0; if (!c || !r) continue;
+                const a0 = A(ed.startAngle), a1 = A(ed.endAngle);
+                // اتجاه القوس في HATCH ملخبط بين الملفات — نجرب 3 احتمالات ونختار اللي بيكمل على الحافة اللي قبله/بعده
+                const cA = arcPts(c[0], c[1], r, a0, a1, []);
+                const cB = []; { const t = arcPts(c[0], c[1], r, a1, a0, []); for (let k = t.length - 2; k >= 0; k -= 2) cB.push(t[k], t[k + 1]); }
+                const cC = arcPts(c[0], c[1], r, -a1, -a0, []);
+                const refs = [];
+                const edg = bp.edges;
+                if (out.length) refs.push([out[out.length - 2], out[out.length - 1]]);
+                else for (const o of [edg[ei + 1], edg[edg.length - 1]]) if (o && (o.type ?? o.edgeType) === 1) { const p1 = pt(o.start), p2 = pt(o.end); if (p1) refs.push(p1); if (p2) refs.push(p2); }
+                let best = cB, bd = Infinity;
+                const ccw0 = ed.isCCW ?? ed.counterClockwise ?? ed.isCounterClockwise ?? true; best = ccw0 ? cA : cB;
+                for (const cd of ccw0 ? [cA, cB, cC] : [cB, cA, cC]) {
+                  const f1 = [cd[0], cd[1]], f2 = [cd[cd.length - 2], cd[cd.length - 1]];
+                  for (const rf of refs) { const d1 = Math.hypot(f1[0] - rf[0], f1[1] - rf[1]), d2 = Math.hypot(f2[0] - rf[0], f2[1] - rf[1]); const d = Math.min(d1, d2); if (d < bd - 1e-9) { bd = d; best = d2 < d1 ? (() => { const q = []; for (let k = cd.length - 2; k >= 0; k -= 2) q.push(cd[k], cd[k + 1]); return q; })() : cd; } }
+                }
+                if (refs.length && bd > 0.05 + r * 0.001) bad = true;
+                for (const v of best) out.push(v);
+              }
+              else if (ty === 3) {
+                const c = pt(ed.center), mj = pt(ed.majorAxisEndPoint || ed.major || ed.endPoint); const ra = +(ed.axisRatio ?? ed.minorToMajorRatio ?? 1);
+                if (!c || !mj) continue; let a0 = A(ed.startAngle), a1 = A(ed.endAngle); const ccw = ed.isCCW ?? ed.counterClockwise ?? true; if (a1 <= a0) a1 += PI2;
+                const n = 40; for (let k = 0; k <= n; k++) { const tt = ccw ? a0 + (a1 - a0) * k / n : a1 - (a1 - a0) * k / n; out.push(c[0] + Math.cos(tt) * mj[0] - Math.sin(tt) * mj[1] * ra, c[1] + Math.cos(tt) * mj[1] + Math.sin(tt) * mj[0] * ra); }
+              }
+              else if (ty === 4) { for (const q of ed.fitDatum || ed.fitPoints || ed.controlPoints || []) { const p2 = pt(q); if (p2) out.push(p2[0], p2[1]); } }
+            }
+          }
+          if (!bad && out.length >= 6) {
+            { let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity; for (let k = 0; k < out.length; k += 2) { if (out[k] < a0) a0 = out[k]; if (out[k] > a1) a1 = out[k]; if (out[k + 1] < b0) b0 = out[k + 1]; if (out[k + 1] > b1) b1 = out[k + 1]; }
+              const gap = Math.hypot(out[0] - out[out.length - 2], out[1] - out[out.length - 1]); if (gap > 0.05 + 0.01 * Math.hypot(a1 - a0, b1 - b0)) bad = true; }
+          }
+          if (!bad && out.length >= 6) {
+            const pts = new Float64Array(out.length);
+            for (let k = 0; k < out.length; k += 2) { const [x, y] = tp(m, out[k], out[k + 1]); pts[k] = x; pts[k + 1] = y; }
+            if (isFinite(pts[0]) && isFinite(pts[1])) loops.push(pts);
+          }
+        }
+        if (!loops.length) break;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, nv = 0;
+        for (const a of loops) { nv += a.length / 2; for (let k = 0; k < a.length; k += 2) { if (a[k] < x0) x0 = a[k]; if (a[k] > x1) x1 = a[k]; if (a[k + 1] < y0) y0 = a[k + 1]; if (a[k + 1] > y1) y1 = a[k + 1]; } }
+        D.fv += nv; D.fills.push({ L: li, c: col, solid: !!(e.solidFill ?? e.isSolid), loops, bb: [x0, y0, x1, y1] });
+        D.layers[li].count++;
         break;
       }
       default: D.types[t][1]++; break;
