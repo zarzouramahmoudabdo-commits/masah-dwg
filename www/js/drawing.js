@@ -247,6 +247,56 @@ export function buildDrawing(src) {
         D.layers[li].count++;
         break;
       }
+      case 'WIPEOUT': case 'IMAGE': {
+        // إطار القناع/الصورة: بنرسمه كحدود بس (من غير ما نخفي اللي تحته) عشان ما يختفيش أي معلم
+        const P = e.position || e.insertionPoint || e.origin, u = e.uPixel || e.uVector, v = e.vPixel || e.vVector, sz = e.imageSize || { x: 1, y: 1 };
+        if (!P || !u || !v) break;
+        const bnd = e.clippingBoundaryPath || e.clipBoundary || e.boundary || [];
+        const loc = [];
+        const W = (a, b) => [(+P.x || 0) + (a + 0.5) * (+u.x || 0) * (+sz.x || 1) + (b + 0.5) * (+v.x || 0) * (+sz.y || 1), (+P.y || 0) + (a + 0.5) * (+u.y || 0) * (+sz.x || 1) + (b + 0.5) * (+v.y || 0) * (+sz.y || 1)];
+        if (bnd.length >= 3) for (const q of bnd) { const w = W(+(q.x ?? q[0]) || 0, +(q.y ?? q[1]) || 0); loc.push(w[0], w[1]); }
+        else if (bnd.length === 2) { const a = bnd[0], b2 = bnd[1], xs = [+(a.x ?? a[0]) || 0, +(b2.x ?? b2[0]) || 0], ys = [+(a.y ?? a[1]) || 0, +(b2.y ?? b2[1]) || 0]; for (const [x, y] of [[xs[0], ys[0]], [xs[1], ys[0]], [xs[1], ys[1]], [xs[0], ys[1]]]) { const w = W(x, y); loc.push(w[0], w[1]); } }
+        else { for (const [x, y] of [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]]) { const w = W(x, y); loc.push(w[0], w[1]); } }
+        addPoly(li, col, loc, true, m, undefined, true);
+        break;
+      }
+      case 'MULTILEADER': case 'MLEADER': {
+        const arrow = +e.arrowheadSize || 0.5;
+        for (const sec of e.leaderSections || []) {
+          const dog = sec.doglegVector || { x: 1, y: 0 }, dl = +(sec.doglegLength ?? e.doglegLength) || 0;
+          const last = sec.lastLeaderLinePoint ? pt(sec.lastLeaderLinePoint) : null;
+          for (const ln of sec.leaderLines || []) {
+            const vs = (ln.vertices || []).map(pt).filter(Boolean);
+            if (last) { vs.push(last); if (dl && (e.doglegEnabled ?? true)) vs.push([last[0] + (+dog.x || 0) * dl, last[1] + (+dog.y || 0) * dl]); }
+            if (vs.length < 2 || e.leaderLineType === 0) continue;
+            addPoly(li, col, vs.flat(), false, m, undefined, true);
+            const P0 = tp(m, vs[0][0], vs[0][1]); const q = tp(m, vs[1][0], vs[1][1]);
+            const dx = q[0] - P0[0], dy = q[1] - P0[1], L = Math.hypot(dx, dy);
+            if (L > 1e-9) {
+              const ux = dx / L, uy = dy / L, az = Math.min(L * 0.6, arrow), w = az * 0.17;
+              const loop = new Float64Array([P0[0], P0[1], P0[0] + ux * az - uy * w, P0[1] + uy * az + ux * w, P0[0] + ux * az + uy * w, P0[1] + uy * az - ux * w]);
+              D.fills.push({ L: li, c: col, solid: true, op: true, loops: [loop], bb: [Math.min(loop[0], loop[2], loop[4]), Math.min(loop[1], loop[3], loop[5]), Math.max(loop[0], loop[2], loop[4]), Math.max(loop[1], loop[3], loop[5])] });
+            }
+          }
+        }
+        let s = e.textContent ?? e.text ?? ''; if (typeof s === 'string') s = cleanText(s); else s = '';
+        const A0 = e.textAnchor || e.contentBasePosition;
+        if (s.trim() && A0) {
+          const h = +(e.textHeight) || 1; const [X, Y] = tp(m, +A0.x || 0, +A0.y || 0);
+          const sy = Math.hypot(m[2], m[3]), mrot = Math.atan2(m[1], m[0]); const rot = (+e.textRotation || 0) + mrot;
+          D.texts.push({ L: li, c: col, x: X, y: Y, h: h * sy, rot, s, ax: 0, ay: 1, m: true });
+          snap(m, +A0.x || 0, +A0.y || 0, 'ins', li);
+          if (e.textFrameEnabled) {
+            const lines = s.split(/\r?\n/); const wd = Math.max(...lines.map(x => x.length)) * h * 0.6, ht = lines.length * h * 1.25, g = h * 0.3;
+            const c0 = Math.cos(rot), s0 = Math.sin(rot);
+            const rp = (dx, dy) => [X + (dx * c0 - dy * s0) * sy, Y + (dx * s0 + dy * c0) * sy];
+            const box = [rp(-g, g), rp(wd + g, g), rp(wd + g, -ht - g), rp(-g, -ht - g)].flat();
+            D.polys.push({ L: li, c: col, p: new Float64Array(box), closed: true }); D.verts += 4; D.layers[li].count++;
+          }
+        }
+        D.layers[li].count++;
+        break;
+      }
       case 'HATCH': {
         if (D.fvc > MAXV() / 2) break;
         const loops = [];
