@@ -24,7 +24,8 @@ export function buildDrawing(src) {
     const i = layerOf(l.name);
     const L = D.layers[i];
     L.color = l.trueColor != null && l.trueColor >= 0 && l.trueColor < 0x1000000 && l.trueColor !== 0 ? tc(l.trueColor) : rgbHex(aciRGB(l.colorIndex || 7));
-    L.visible = !l.off && !l.frozen;
+    // طبقات XREF المدمجة (اسمها فيه $0$): حالة الإطفاء جاية من الملف الأصلي المربوط، والبرامج التانية بتعرضها — فبنظهرها
+    L.visible = (!l.off && !l.frozen) || /\$\d\$/.test(l.name || '');
   }
   function tc(c) { return '#' + (c & 0xffffff).toString(16).padStart(6, '0'); }
   function colorOf(e, li, blockCol) {
