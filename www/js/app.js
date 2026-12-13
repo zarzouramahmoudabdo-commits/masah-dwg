@@ -357,7 +357,7 @@ function renderBase() {
         if (!D.layers[f.L].visible) continue;
         const b = f.bb; if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) continue;
         if (b[2] - b[0] < minSz && b[3] - b[1] < minSz) continue;
-        const col = adj(f.c); const al = f.solid ? 0.6 : 0.28;
+        const col = adj(f.c); const al = f.op ? 1 : f.solid ? 0.6 : 0.28;
         if (col !== lastC) { ctx.fillStyle = lastC = col; } if (al !== lastA) { ctx.globalAlpha = lastA = al; }
         ctx.beginPath();
         for (const a of f.loops) { ctx.moveTo(fw(a[0]), fy(a[1])); for (let k = 2; k < a.length; k += 2) ctx.lineTo(fw(a[k]), fy(a[k + 1])); ctx.closePath(); }
@@ -406,7 +406,7 @@ function renderBase() {
         if (!it.bp.lz || !it.polys) continue;
         for (const f of it.fills || []) {
           if (!D.layers[f.L].visible) continue; const b = f.bb; if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) continue;
-          ctx.globalAlpha = f.solid ? 0.6 : 0.28; ctx.fillStyle = adj(f.c); ctx.beginPath();
+          ctx.globalAlpha = f.op ? 1 : f.solid ? 0.6 : 0.28; ctx.fillStyle = adj(f.c); ctx.beginPath();
           for (const a of f.loops) { ctx.moveTo(hw + (a[0] - cx) * s, hh - (a[1] - cy) * s); for (let k = 2; k < a.length; k += 2) ctx.lineTo(hw + (a[k] - cx) * s, hh - (a[k + 1] - cy) * s); ctx.closePath(); }
           ctx.fill('evenodd');
         }
@@ -468,12 +468,24 @@ function codeColor(c) { let h = 0; for (const ch of String(c)) h = (h * 31 + ch.
 
 function drawTexts(D, adj) {
   const s = S.view.s; ctx.textBaseline = 'alphabetic'; ctx.direction = 'ltr'; let lastC = null, lastF = null;
+  const tiny = new Map();
   for (const t of D.texts) {
-    const hp = t.h * s; if (hp < 3.5 || hp > 3000) continue;
+    const hp = t.h * s; if (hp < 0.35 || hp > 3000) continue;
     if (t.fh || t.ad || !D.layers[t.L].visible) continue;
     const [x, y] = w2s(t.x, t.y);
     const R = hp * Math.max(4, t.s.length) * 0.8;
     if (x < -R || y < -R || x > W + R || y > H + R) continue;
+    if (hp < 3) {
+      // نص صغير جدًا: بنرسمه خط رفيع بطول النص (زي برامج الCAD) بدل ما يختفي
+      const fc = adj(t.c); let arr = tiny.get(fc); if (!arr) tiny.set(fc, arr = []);
+      const lines = t.s.split('\n'); const lh = hp * 1.35, cs = Math.cos(-(t.rot || 0)), sn = Math.sin(-(t.rot || 0));
+      const y0 = t.ay === 1 ? hp : t.ay === .5 ? hp / 2 - (lines.length - 1) * lh / 2 : -(lines.length - 1) * lh;
+      for (let i = 0; i < lines.length; i++) {
+        const len = Math.max(1.5, lines[i].length * hp * 0.55); const dx = -len * (t.ax || 0), dy = y0 + i * lh - hp * 0.3;
+        arr.push(x + dx * cs - dy * sn, y + dx * sn + dy * cs, x + (dx + len) * cs - dy * sn, y + (dx + len) * sn + dy * cs);
+      }
+      continue;
+    }
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.translate(x, y); if (t.rot) ctx.rotate(-t.rot);
     const fc = adj(t.c); if (fc !== lastC) { ctx.fillStyle = lastC = fc; }
     const fn = `${hp.toFixed(1)}px sans-serif`; if (fn !== lastF) { ctx.font = lastF = fn; }
@@ -486,6 +498,7 @@ function drawTexts(D, adj) {
     }
   }
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (tiny.size) { ctx.lineWidth = Math.max(1, Math.min(2, 0.9)); ctx.globalAlpha = 0.75; for (const [c, arr] of tiny) { ctx.strokeStyle = c; ctx.beginPath(); for (let k = 0; k < arr.length; k += 4) { ctx.moveTo(arr[k], arr[k + 1]); ctx.lineTo(arr[k + 2], arr[k + 3]); } ctx.stroke(); } ctx.globalAlpha = 1; }
 }
 
 // ================= الكنتور =================

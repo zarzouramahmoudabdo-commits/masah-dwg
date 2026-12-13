@@ -229,6 +229,23 @@ export function buildDrawing(src) {
         if (e.attribs) for (const at of e.attribs) emit({ ...at, type: 'TEXT', _attr: true }, m, depth + 1, col, li);
         break;
       }
+      case 'LEADER': {
+        const vs = (e.vertices || e.points || []).map(pt).filter(Boolean);
+        if (vs.length < 2) break;
+        addPoly(li, col, vs.flat(), false, m);
+        if (e.isArrowheadEnabled ?? e.hasArrowHead ?? e.arrowHeadEnabled ?? true) {
+          const P0 = tp(m, vs[0][0], vs[0][1]); let P1 = null;
+          for (let k = 1; k < vs.length; k++) { const q = tp(m, vs[k][0], vs[k][1]); if (Math.hypot(q[0] - P0[0], q[1] - P0[1]) > 1e-6) { P1 = q; break; } }
+          if (P1) {
+            const dx = P1[0] - P0[0], dy = P1[1] - P0[1], L = Math.hypot(dx, dy); const ux = dx / L, uy = dy / L;
+            const sz = Math.min(L * 0.5, e.arrowSize || 0.9); const w = sz * 0.17;
+            const loop = new Float64Array([P0[0], P0[1], P0[0] + ux * sz - uy * w, P0[1] + uy * sz + ux * w, P0[0] + ux * sz + uy * w, P0[1] + uy * sz - ux * w]);
+            D.fills.push({ L: li, c: col, solid: true, op: true, loops: [loop], bb: [Math.min(loop[0], loop[2], loop[4]), Math.min(loop[1], loop[3], loop[5]), Math.max(loop[0], loop[2], loop[4]), Math.max(loop[1], loop[3], loop[5])] });
+          }
+        }
+        D.layers[li].count++;
+        break;
+      }
       case 'HATCH': {
         if (D.fvc > MAXV() / 2) break;
         const loops = [];
