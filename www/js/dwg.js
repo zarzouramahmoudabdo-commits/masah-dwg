@@ -56,7 +56,7 @@ function fromDb(db) {
     if (!b || !b.name) continue;
     const nm = b.name;
     if (/^\*model_space$/i.test(nm) || /^\*paper_space/i.test(nm)) continue;
-    out.blocks[nm] = { name: nm, basePoint: b.basePoint || b.origin || b.insertionPoint || { x: 0, y: 0 }, entities: arr(b.entities) };
+    out.blocks[nm] = { name: nm, handle: String(b.handle ?? b.objectHandle ?? ''), basePoint: b.basePoint || b.origin || b.insertionPoint || { x: 0, y: 0 }, entities: arr(b.entities) };
   }
   let ents = arr(db.entities);
   if (!ents.length) {

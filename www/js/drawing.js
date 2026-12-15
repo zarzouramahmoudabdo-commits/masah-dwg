@@ -247,6 +247,14 @@ export function buildDrawing(src) {
         D.layers[li].count++;
         break;
       }
+      case 'ACAD_TABLE': case 'TABLE': {
+        // الجدول بيتخزن في بلوك مجهول (*T..) — بنرسمه كإدراج في مكان الجدول
+        const hh = String(e.blockRecordHandle ?? e.blockRecord ?? '').replace(/^0x/i, '').replace(/^0+/, '').toUpperCase(); if (!hh) break;
+        if (!D._bh) { D._bh = new Map(); for (const [bn, bb] of Object.entries(blocks)) if (bb && bb.handle) D._bh.set(String(bb.handle).replace(/^0x/i, '').replace(/^0+/, '').toUpperCase(), bn); }
+        const bn = D._bh.get(hh); if (!bn) break;
+        emit({ type: 'INSERT', name: bn, insertionPoint: e.startPoint || e.insertionPoint || { x: 0, y: 0 }, xScale: 1, yScale: 1, rotation: 0, layer: e.layer, colorIndex: e.colorIndex, trueColor: e.trueColor }, m, depth + 1, blockCol, parentLayer);
+        break;
+      }
       case 'WIPEOUT': case 'IMAGE': {
         // إطار القناع/الصورة: بنرسمه كحدود بس (من غير ما نخفي اللي تحته) عشان ما يختفيش أي معلم
         const P = e.position || e.insertionPoint || e.origin, u = e.uPixel || e.uVector, v = e.vPixel || e.vVector, sz = e.imageSize || { x: 1, y: 1 };

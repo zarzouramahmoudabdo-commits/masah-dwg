@@ -1958,7 +1958,7 @@ function diagSheet() {
   const unsup = T.filter(([, v]) => v[1] > 0);
   const off = D.layers.filter(l => !l.visible).length;
   const rows = [['الملف', S.dname || '—'], ['عناصر مرسومة', D.polys.length.toLocaleString('en')], ['نقط رسم (رؤوس)', Math.round(D.verts).toLocaleString('en')], ['نصوص', D.texts.length.toLocaleString('en')], ['نقط POINT', D.dots.length], ['طبقات', D.layers.length + ' (مخفي منها ' + off + ')'], ['بلوكات تقيلة', D.heavy ? D.heavy.shown + ' من ' + D.heavy.n + ' ظاهرة' : 'مفيش'], ['اتقص بسبب السقف', D.truncated || 0], ['بلوكات اتبسّطت لمستطيل', D.boxed || 0]];
-  { let x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300; for (const p of D.polys) { const b = p.bb; if (!b) continue; if (b[0] < x0) x0 = b[0]; if (b[1] < y0) y0 = b[1]; if (b[2] > x1) x1 = b[2]; if (b[3] > y1) y1 = b[3]; } if (S.loadSec) rows.push(['وقت قراءة الملف', S.loadSec + ' ثانية']); if (x1 >= x0) rows.push(['حدود كل العناصر', `${Math.round(x0)},${Math.round(y0)} → ${Math.round(x1)},${Math.round(y1)}`]); if (D.ext) rows.push(['امتداد العرض', JSON.stringify(D.ext).slice(0, 80)]); }
+  { let x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300; for (const p of D.polys) { const b = p.bb; if (!b) continue; if (b[0] < x0) x0 = b[0]; if (b[1] < y0) y0 = b[1]; if (b[2] > x1) x1 = b[2]; if (b[3] > y1) y1 = b[3]; } { const hl = D.layers.filter(l => !l.visible && l.count); if (hl.length) rows.push(['طبقات مطفية فيها عناصر', hl.map(l => l.name.split('$0$').pop() + ':' + l.count).join(' • ').slice(0, 200)]); } if (S.loadSec) rows.push(['وقت قراءة الملف', S.loadSec + ' ثانية']); if (x1 >= x0) rows.push(['حدود كل العناصر', `${Math.round(x0)},${Math.round(y0)} → ${Math.round(x1)},${Math.round(y1)}`]); if (D.ext) rows.push(['امتداد العرض', JSON.stringify(D.ext).slice(0, 80)]); }
   if (D.srcTop) rows.push(['أنواع المستوى الأول', Object.entries(D.srcTop).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => k + ':' + v).join(' ')]);
   if (D.srcInfo) rows.push(['بلوكات/ليآوت/xref', `${D.srcInfo.blocks} / ${D.srcInfo.layouts} / ${D.srcInfo.xref.length ? D.srcInfo.xref.join(',') : 'لا'}`], ['مفاتيح الملف', D.srcInfo.srcKeys]);
   rows.push(['أنواع (من العرض)', T.slice(0, 14).map(([k, v]) => k + ':' + v[0] + (v[1] ? '/' + v[1] : '')).join(' ') || 'فاضي']);
@@ -5375,6 +5375,7 @@ async function openDrawingProject(f, kind) {
   if (!ok) { await deleteProject(id, true); goHome(); return; }
   zoomTo(S.D.ext); toast(`تم فتح ${f.name} • ${S.D.polys.length.toLocaleString('en')} عنصر • ${S.D.layers.length} طبقة`);
   setTimeout(autoAdopt, 600);
+  { const hl = S.D.layers.filter(l => !l.visible && l.count); if (hl.length) setTimeout(() => toast(`${hl.length} طبقة مطفية في الملف وفيها ${hl.reduce((s, l) => s + l.count, 0).toLocaleString('en')} عنصر — لإظهارها: «طبقة» ← إظهار الكل`, 7000), 4200); }
   if (S.D.truncated || S.D.boxed) setTimeout(() => toast(`اللوحة تقيلة جدًا: ${S.D.boxed ? S.D.boxed + ' بلوك (بيوت) متبسّط — بيفتح بتفاصيله لما تقرّب عليه' : ''}${S.D.truncated ? ' — ' + S.D.truncated + ' عنصر اتخفى' : ''} عشان الذاكرة`, 7000), 1500);
   saveProjectSoon();
 }
