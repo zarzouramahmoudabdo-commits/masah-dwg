@@ -1357,6 +1357,7 @@ async function loadDrawing(f, kind, silent, cached) {
     else if (kind === 'dwg') { const t0 = Date.now(); let lastMsg = 'جاري قراءة اللوحة…'; const tick = setInterval(() => busy(true, lastMsg + ' ' + Math.round((Date.now() - t0) / 1000) + ' ث'), 1000); try { src = await parseDWG(f.bytes.slice().buffer, t => { lastMsg = t; busy(true, t); }); } finally { clearInterval(tick); } S.loadSec = Math.round((Date.now() - t0) / 100) / 10; }
     else { busy(true, 'قراءة DXF…'); await new Promise(r => setTimeout(r, 20)); src = parseDXF(U.decodeText(f.bytes)); }
     busy(true, 'تجهيز الرسم…'); await new Promise(r => setTimeout(r, 20));
+    globalThis.__MAXV = +S.set.maxV || 3000000;
     const D = buildDrawing(src);
     if (!D.polys.length && !D.texts.length && !D.dots.length) throw new Error('اللوحة فارغة أو غير مدعومة');
     S.D = D; S.dname = f.name; ok = true; S.lastSrc = cached ? null : src; syncAdopted();
@@ -1756,6 +1757,7 @@ async function settingsSheet() {
       <div class="fld"><label>عدد العلامات العشرية</label><select data-k="dec">${[0, 1, 2, 3, 4].map(n => `<option ${S.set.dec == n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="fld"><label>صيغة الزوايا</label><select data-k="ang"><option value="dms" ${S.set.ang === 'dms' ? 'selected' : ''}>درجات دقائق ثواني</option><option value="deg" ${S.set.ang === 'deg' ? 'selected' : ''}>درجات عشرية</option><option value="gon" ${S.set.ang === 'gon' ? 'selected' : ''}>جراد</option></select></div>
       <div class="fld"><label>سرعة الزوم بالإصبعين</label><select data-k="zoomGain">${[[1.3, 'هادي'], [1.75, 'متوسط-هادي'], [2.1, 'متوسط (الافتراضي)'], [2.7, 'سريع']].map(o => `<option value="${o[0]}" ${(+S.set.zoomGain || 2.1) === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>
+      <div class="fld"><label>حد حجم اللوحة (عدد النقط اللي بتتحمّل)</label><select data-k="maxV">${[[3000000, '3 مليون (الافتراضي — أأمن للذاكرة)'], [6000000, '6 مليون'], [12000000, '12 مليون'], [1e12, 'بلا حد (على مسؤوليتك)']].map(o => `<option value="${o[0]}" ${(+S.set.maxV || 3000000) === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><div class="muted" style="font-size:12px;margin-top:4px">بيسري عند فتح اللوحة الجاية. لو التطبيق قفل أو ظهر خطأ ذاكرة، رجّعه للافتراضي وافتح اللوحة تاني. اللوحة الأصلية ما بتتأثرش.</div></div>
       <div class="fld"><label>قوة لزق المؤشر في التقاطعات والنقط</label><select data-k="snapPx">${[[6, 'خفيف جدًا'], [12, 'خفيف (الافتراضي)'], [18, 'متوسط'], [26, 'قوي (زي زمان)']].map(o => `<option value="${o[0]}" ${(+S.set.snapPx || 12) === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>
       <div class="fld"><label>ترتيب تصدير CSV</label><select data-k="csv">${['PNEZD', 'PENZD', 'NEZ', 'ENZ'].map(o => `<option ${S.set.csv === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
       <div class="fld"><label>حجم خط الأرقام</label><select data-k="labelPx">${[10, 12, 14, 16, 18].map(o => `<option ${S.set.labelPx == o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
@@ -1782,7 +1784,7 @@ async function settingsSheet() {
     box.querySelector('#apkUp').onclick = () => UP.doInstallApk(u.url, toast); }).catch(() => { });
   s.querySelectorAll('[data-k]').forEach(i => i.onchange = () => {
     const k = i.dataset.k; let v = i.type === 'checkbox' ? i.checked : i.value;
-    if (['dec', 'labelPx', 'ptSize', 'nextId', 'zoomGain', 'snapPx'].includes(k)) v = +v || 0;
+    if (['dec', 'labelPx', 'ptSize', 'nextId', 'zoomGain', 'snapPx', 'maxV'].includes(k)) v = +v || 0;
     S.set[k] = v; saveSet(); applyTheme(); redraw();
   });
   const ap = s.querySelector('#apkUp'); if (ap) ap.onclick = () => UP.doInstallApk(upd.url, toast);
