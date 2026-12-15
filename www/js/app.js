@@ -571,7 +571,7 @@ function drawPoints() {
   const vs = S.view.s; const sz = Math.max(2.5, Math.min(S.set.ptSize, vs * 0.6)); const lp = Math.min(S.set.labelPx, vs * 0.5); const light = S.set.light;
   const noLbl = lp < 6;
   ctx.font = `${lp}px sans-serif`; ctx.textBaseline = 'middle'; ctx.direction = 'ltr';
-  const many = S.points.length > 3000 && S.view.s < 0.5;
+  const many = S.points.length > 3000 && S.view.s < 0.5; const occ = new Set();
   for (const p of S.points) {
     if (S.hideCodes && S.hideCodes.has(p.code)) continue;
     const [x, y] = w2s(p.e, p.n);
@@ -580,14 +580,16 @@ function drawPoints() {
     const col = sel ? '#ff4d6d' : p.col ? p.col : p.src === 'check' ? '#ff9f1c' : (S.set.codeColors && p.code) ? codeColor(p.code) : (S.set.ptColor || (light ? '#d00000' : '#ff5a5f'));
     drawMark(S.set.ptShape, x, y, sel ? sz * 1.4 : sz, col, sel ? 2.5 : 1.5);
     if (many || noLbl) continue;
+    // منع تراكب الأرقام: لو في رقم تاني قريب على الشاشة نخفي ده (بيظهر لما تقرّب)
+    if (!sel) { const gk = Math.floor(x / (lp * 4.2)) + ',' + Math.floor(y / (lp * 1.6)); if (occ.has(gk)) continue; occ.add(gk); }
     let ly = y - lp * 0.6;
     ctx.font = `${lp}px sans-serif`; ctx.textBaseline = 'middle'; ctx.direction = 'ltr';
     ctx.fillStyle = S.set.lblColor || (light ? '#003a8c' : '#7fd1ff');
     if (S.set.showIds) { ctx.fillText(p.id, x + sz + 3, ly); ly += lp * 1.15; }
     ctx.fillStyle = light ? '#1b6e20' : '#9be564';
-    if (S.set.showZ) { ctx.fillText((+p.z || 0).toFixed(S.set.dec > 2 ? 2 : S.set.dec), x + sz + 3, ly); ly += lp * 1.15; }
+    if (S.set.showZ && !(p.src === 'dwg' && !(+p.z))) { ctx.fillText((+p.z || 0).toFixed(S.set.dec > 2 ? 2 : S.set.dec), x + sz + 3, ly); ly += lp * 1.15; }
     ctx.fillStyle = light ? '#7a4a00' : '#ffd166';
-    if (S.set.showCode && p.code) ctx.fillText(p.code, x + sz + 3, ly);
+    if (S.set.showCode && p.code && !(p.src === 'dwg' && p.code === 'POINT')) ctx.fillText(p.code, x + sz + 3, ly);
   }
 }
 
