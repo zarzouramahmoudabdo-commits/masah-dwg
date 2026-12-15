@@ -7,10 +7,11 @@ async function loadLib(progress) {
   if (inst) return inst;
   const tries = [];
   try {
-    const r = await fetch('vendor/libredwg.json', { cache: 'no-store' });
+    const BASE = new URL('../', import.meta.url).href;
+    const r = await fetch(BASE + 'vendor/libredwg.json', { cache: 'no-store' });
     if (r.ok) {
       const cfg = await r.json();
-      tries.push({ entry: new URL(cfg.entry, location.href).href, wasm: cfg.wasmDir ? new URL(cfg.wasmDir, location.href).href : undefined });
+      tries.push({ entry: new URL(cfg.entry, BASE).href, wasm: cfg.wasmDir ? new URL(cfg.wasmDir, BASE).href : undefined });
     }
   } catch { }
   tries.push({ entry: CDN + '/+esm', wasm: CDN + '/wasm/' });
@@ -90,6 +91,27 @@ function fromDb(db) {
   }
   out.angDeg = deg;
   return out;
+}
+
+// قراءة DWG في Worker عشان الشاشة ما تتجمدش (والعدّاد يفضل شغال). لو Worker مش متاح بنرجع للقراءة العادية.
+export async function parseDWGAsync(buffer, progress) {
+  if (typeof Worker === 'undefined' || typeof document === 'undefined') return parseDWG(buffer, progress);
+  let w;
+  try { w = new Worker(new URL('./dwgworker.js', import.meta.url), { type: 'module' }); } catch { return parseDWG(buffer, progress); }
+  const keep = buffer.slice(0);
+  try {
+    return await new Promise((res, rej) => {
+      let started = false;
+      w.onmessage = ev => { const d = ev.data || {}; if (d.t === 'p') { started = true; progress && progress(d.m); } else if (d.t === 'ok') { started = true; res(d.src); } else if (d.t === 'err') rej(Object.assign(new Error(d.m), { fromWorker: true })); };
+      w.onerror = e => { rej(new Error('worker:' + (e && e.message || 'failed'))); };
+      w.postMessage({ buf: buffer }, [buffer]);
+      setTimeout(() => { if (!started) rej(new Error('worker:no-start')); }, 20000);
+    });
+  } catch (e) {
+    if (e && e.fromWorker) throw e;
+    console.warn('dwg worker failed, inline fallback', e);
+    return parseDWG(keep, progress);
+  } finally { try { w.terminate(); } catch { } }
 }
 
 // تجهيز المحرك في الخلفية عشان فتح اللوحة يبقى أسرع

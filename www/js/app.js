@@ -1,7 +1,7 @@
 // مساح DWG — التطبيق الرئيسي
 import * as U from './util.js';
 import { parseDXF } from './dxf.js';
-import { parseDWG, warmup } from './dwg.js';
+import { parseDWGAsync as parseDWG, warmup } from './dwg.js';
 import { buildDrawing, snapQuery, pickPoly, segsNear, segsInBox } from './drawing.js';
 import * as PT from './points.js';
 import * as N from './native.js';
@@ -1354,7 +1354,7 @@ async function loadDrawing(f, kind, silent, cached) {
   try {
     let src = cached || null;
     if (src) { /* من الكاش — أسرع بكتير */ }
-    else if (kind === 'dwg') src = await parseDWG(f.bytes.slice().buffer, t => busy(true, t));
+    else if (kind === 'dwg') { const t0 = Date.now(); let lastMsg = 'جاري قراءة اللوحة…'; const tick = setInterval(() => busy(true, lastMsg + ' ' + Math.round((Date.now() - t0) / 1000) + ' ث'), 1000); try { src = await parseDWG(f.bytes.slice().buffer, t => { lastMsg = t; busy(true, t); }); } finally { clearInterval(tick); } S.loadSec = Math.round((Date.now() - t0) / 100) / 10; }
     else { busy(true, 'قراءة DXF…'); await new Promise(r => setTimeout(r, 20)); src = parseDXF(U.decodeText(f.bytes)); }
     busy(true, 'تجهيز الرسم…'); await new Promise(r => setTimeout(r, 20));
     const D = buildDrawing(src);
@@ -1954,7 +1954,7 @@ function diagSheet() {
   const unsup = T.filter(([, v]) => v[1] > 0);
   const off = D.layers.filter(l => !l.visible).length;
   const rows = [['الملف', S.dname || '—'], ['عناصر مرسومة', D.polys.length.toLocaleString('en')], ['نقط رسم (رؤوس)', Math.round(D.verts).toLocaleString('en')], ['نصوص', D.texts.length.toLocaleString('en')], ['نقط POINT', D.dots.length], ['طبقات', D.layers.length + ' (مخفي منها ' + off + ')'], ['بلوكات تقيلة', D.heavy ? D.heavy.shown + ' من ' + D.heavy.n + ' ظاهرة' : 'مفيش'], ['اتقص بسبب السقف', D.truncated || 0], ['بلوكات اتبسّطت لمستطيل', D.boxed || 0]];
-  { let x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300; for (const p of D.polys) { const b = p.bb; if (!b) continue; if (b[0] < x0) x0 = b[0]; if (b[1] < y0) y0 = b[1]; if (b[2] > x1) x1 = b[2]; if (b[3] > y1) y1 = b[3]; } if (x1 >= x0) rows.push(['حدود كل العناصر', `${Math.round(x0)},${Math.round(y0)} → ${Math.round(x1)},${Math.round(y1)}`]); if (D.ext) rows.push(['امتداد العرض', JSON.stringify(D.ext).slice(0, 80)]); }
+  { let x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300; for (const p of D.polys) { const b = p.bb; if (!b) continue; if (b[0] < x0) x0 = b[0]; if (b[1] < y0) y0 = b[1]; if (b[2] > x1) x1 = b[2]; if (b[3] > y1) y1 = b[3]; } if (S.loadSec) rows.push(['وقت قراءة الملف', S.loadSec + ' ثانية']); if (x1 >= x0) rows.push(['حدود كل العناصر', `${Math.round(x0)},${Math.round(y0)} → ${Math.round(x1)},${Math.round(y1)}`]); if (D.ext) rows.push(['امتداد العرض', JSON.stringify(D.ext).slice(0, 80)]); }
   if (D.srcTop) rows.push(['أنواع المستوى الأول', Object.entries(D.srcTop).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => k + ':' + v).join(' ')]);
   if (D.srcInfo) rows.push(['بلوكات/ليآوت/xref', `${D.srcInfo.blocks} / ${D.srcInfo.layouts} / ${D.srcInfo.xref.length ? D.srcInfo.xref.join(',') : 'لا'}`], ['مفاتيح الملف', D.srcInfo.srcKeys]);
   rows.push(['أنواع (من العرض)', T.slice(0, 14).map(([k, v]) => k + ':' + v[0] + (v[1] ? '/' + v[1] : '')).join(' ') || 'فاضي']);
