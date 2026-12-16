@@ -376,6 +376,38 @@ export function buildDrawing(src) {
         D.layers[li].count++;
         break;
       }
+      case 'MLINE': {
+        const V = e.vertices || []; if (V.length < 2) return;
+        const nl = Math.max(1, e.numberOfLines || (V[0].lines || []).length || 1), sc = +e.scale || 1;
+        const closed = !!((e.flags ?? 0) & 2);
+        for (let j = 0; j < nl; j++) {
+          const out = [];
+          for (const v of V) {
+            const p = pt(v.vertex), mi = pt(v.miterDirection) || [0, 0];
+            if (!p) continue;
+            const sp = v.lines && v.lines[j] && v.lines[j].segmentParams; const off = (sp && sp.length ? +sp[0] || 0 : 0) * (nl > 1 ? sc : 0);
+            out.push(p[0] + mi[0] * off, p[1] + mi[1] * off);
+          }
+          addPoly(li, col, out, closed, m);
+        }
+        for (const v of V) { const p = pt(v.vertex); if (p) snap(m, p[0], p[1], 'end', li); }
+        break;
+      }
+      case 'MESH': {
+        const Vs = (e.vertices || []).map(pt), F = e.faces || [];
+        for (const f of F) { const ix = Array.isArray(f) ? f : (f.vertices || f.indices || []); const o = []; for (const i of ix) { const q = Vs[i]; if (q) o.push(q[0], q[1]); } addPoly(li, col, o, true, m); }
+        break;
+      }
+      case 'TOLERANCE': {
+        const p = pt(e.insertionPoint); const s = cleanText(String(e.text || '')).replace(/\^J/g, ' '); if (!p || !s.trim()) return;
+        const [X, Y] = tp(m, p[0], p[1]); D.texts.push({ L: li, c: col, x: X, y: Y, h: arrowDef() * 1.2 * Math.hypot(m[2], m[3]), rot: Math.atan2(m[1], m[0]), s, ax: 0, ay: 0, m: false });
+        break;
+      }
+      case 'RAY': case 'XLINE': case 'SHAPE': case 'VIEWPORT': case 'OLE2FRAME': case 'PROXY_ENTITY': case 'ARCALIGNEDTEXT': case '3DSOLID': case 'REGION': case 'BODY': {
+        D.types[t][1]++;
+        try { const sm = (D.unsupS = D.unsupS || {}); if (!sm[t]) sm[t] = JSON.stringify(e, (k, v) => k === 'xdata' ? undefined : (Array.isArray(v) && v.length > 5 ? v.slice(0, 5).concat(['…' + v.length]) : v)).slice(0, 700); } catch (_) { }
+        break;
+      }
       default: {
         D.types[t][1]++;
         // عنصر مش بيترسم: نحفظ عيّنة خام منه للتقرير 🩺 عشان يتصلّح من غير ما نحتاج اللوحة (من غير علامة على الرسم عشان ما تبوّظش حدود الشاشة)
