@@ -83,6 +83,16 @@ export function buildDrawing(src) {
     }
     const r = x1 >= x0 ? [x0, y0, x1, y1] : null; bmemo.set(nm, r); return r;
   };
+  // حجم السهم الافتراضي للـLEADER: نسبة من ارتفاع النص الشائع في اللوحة (زي DIMASZ≈ارتفاع النص)
+  let _ad = 0;
+  const arrowDef = () => {
+    if (_ad) return _ad;
+    const hs = []; const ents = src.entities || [];
+    for (let i = 0; i < ents.length && hs.length < 4000; i++) { const x = ents[i]; const t = x && x.type; if (t === 'TEXT' || t === 'MTEXT') { const h = +(x.textHeight ?? x.height); if (h > 0 && isFinite(h)) hs.push(h); } }
+    if (!hs.length) { for (const B of Object.values(blocks)) { for (const x of (B && B.entities) || []) { const t = x && x.type; if (t === 'TEXT' || t === 'MTEXT') { const h = +(x.textHeight ?? x.height); if (h > 0 && isFinite(h)) hs.push(h); } if (hs.length > 400) break; } if (hs.length > 400) break; } }
+    if (!hs.length) return (_ad = 0.9);
+    hs.sort((a, b) => a - b); return (_ad = Math.max(1e-6, hs[hs.length >> 1] * 1.1));
+  };
   function emit(e, m, depth, blockCol, parentLayer) {
     if (!e) return;
     if (D.verts > MAXV()) { const t0 = String(e.type || '').toUpperCase(); if (t0 !== 'INSERT' && t0 !== 'MINSERT') return; }
@@ -239,7 +249,7 @@ export function buildDrawing(src) {
           for (let k = 1; k < vs.length; k++) { const q = tp(m, vs[k][0], vs[k][1]); if (Math.hypot(q[0] - P0[0], q[1] - P0[1]) > 1e-6) { P1 = q; break; } }
           if (P1) {
             const dx = P1[0] - P0[0], dy = P1[1] - P0[1], L = Math.hypot(dx, dy); const ux = dx / L, uy = dy / L;
-            const sz = Math.min(L * 0.5, e.arrowSize || 0.9); const w = sz * 0.17;
+            const sz = Math.min(L * 0.5, e.arrowSize || arrowDef()); const w = sz * 0.17;
             const loop = new Float64Array([P0[0], P0[1], P0[0] + ux * sz - uy * w, P0[1] + uy * sz + ux * w, P0[0] + ux * sz + uy * w, P0[1] + uy * sz - ux * w]);
             D.fills.push({ L: li, c: col, solid: true, op: true, loops: [loop], bb: [Math.min(loop[0], loop[2], loop[4]), Math.min(loop[1], loop[3], loop[5]), Math.max(loop[0], loop[2], loop[4]), Math.max(loop[1], loop[3], loop[5])] });
           }
@@ -269,7 +279,9 @@ export function buildDrawing(src) {
         break;
       }
       case 'MULTILEADER': case 'MLEADER': {
-        const arrow = +e.arrowheadSize || 0.5;
+        const thM = +e.textHeight || 0; let arrow = +e.arrowheadSize || 0;
+        // بعض الملفات بتخزّن arrowheadSize بقيمة خام كبيرة (مثلاً 100) — لو أكبر بكتير من النص نستخدم حجم منطقي
+        if (!(arrow > 0) || (thM > 0 && arrow > thM * 6)) arrow = thM > 0 ? thM * 1.1 : arrowDef();
         for (const sec of e.leaderSections || []) {
           const dog = sec.doglegVector || { x: 1, y: 0 }, dl = +(sec.doglegLength ?? e.doglegLength) || 0;
           const last = sec.lastLeaderLinePoint ? pt(sec.lastLeaderLinePoint) : null;
