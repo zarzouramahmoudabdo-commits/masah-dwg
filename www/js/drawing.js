@@ -376,7 +376,14 @@ export function buildDrawing(src) {
         D.layers[li].count++;
         break;
       }
-      default: D.types[t][1]++; break;
+      default: {
+        D.types[t][1]++;
+        // عنصر مش بيترسم: نحفظ عيّنة خام منه للتقرير 🩺 عشان يتصلّح من غير ما نحتاج اللوحة (من غير علامة على الرسم عشان ما تبوّظش حدود الشاشة)
+        try {
+          const sm = (D.unsupS = D.unsupS || {}); if (!sm[t]) sm[t] = JSON.stringify(e, (k, v) => k === 'xdata' ? undefined : (Array.isArray(v) && v.length > 5 ? v.slice(0, 5).concat(['…' + v.length]) : v)).slice(0, 700);
+        } catch (_) { }
+        break;
+      }
     }
   }
   // فتح تفاصيل بلوك كان معروض كمستطيل (عند التقريب)

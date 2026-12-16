@@ -1962,7 +1962,7 @@ function diagSheet() {
   if (D.srcTop) rows.push(['أنواع المستوى الأول', Object.entries(D.srcTop).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => k + ':' + v).join(' ')]);
   if (D.srcInfo) rows.push(['بلوكات/ليآوت/xref', `${D.srcInfo.blocks} / ${D.srcInfo.layouts} / ${D.srcInfo.xref.length ? D.srcInfo.xref.join(',') : 'لا'}`], ['مفاتيح الملف', D.srcInfo.srcKeys]);
   rows.push(['أنواع (من العرض)', T.slice(0, 14).map(([k, v]) => k + ':' + v[0] + (v[1] ? '/' + v[1] : '')).join(' ') || 'فاضي']);
-  const rep = rows.map(r => r.join(': ')).join('\n') + '\n\nأنواع العناصر (النوع: العدد / غير مدعوم):\n' + T.map(([k, v]) => `${k}: ${v[0]}${v[1] ? ' / ' + v[1] + ' غير مدعوم' : ''}`).join('\n');
+  const rep = rows.map(r => r.join(': ')).join('\n') + '\n\nأنواع العناصر (النوع: العدد / غير مدعوم):\n' + T.map(([k, v]) => `${k}: ${v[0]}${v[1] ? ' / ' + v[1] + ' غير مدعوم' : ''}`).join('\n') + (D.unsupS ? '\n\nعينات خام لأنواع غير مدعومة:\n' + Object.entries(D.unsupS).map(([t, j]) => t + ': ' + j).join('\n') : '');
   const s = sheet('تشخيص اللوحة', `<table class="tbl"><tbody>${rows.map(r => `<tr><td>${r[0]}</td><td class="n">${U.esc(String(r[1]))}</td></tr>`).join('')}</tbody></table>
     <h4 style="margin:10px 0 4px">عناصر مش بيرسمها التطبيق</h4>${unsup.length ? `<div class="muted">${unsup.map(([k, v]) => `<b>${k}</b> × ${v[1]}`).join(' • ')}</div>` : '<div class="muted">مفيش — كل الأنواع اللي في اللوحة مدعومة</div>'}
     <div class="acts" style="justify-content:flex-start;margin-top:10px"><button class="btn sm pri" id="dgCp">📋 انسخ التقرير</button></div>
